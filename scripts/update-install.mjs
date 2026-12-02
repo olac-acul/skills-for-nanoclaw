@@ -356,7 +356,6 @@ function refreshSkills(dir) {
     ['add-manager-panel', 'scripts/panel-barrel.mjs', "the panel's import could not be placed"],
     ['add-voice', 'scripts/voice-core-seams.mjs', "the voice channel's core changes no longer fit this upstream"],
     ['add-assistant-prompt', 'scripts/assistant-prompt-seams.mjs', "the assistant prompt's changes no longer fit this upstream"],
-    ['add-task-retry', 'scripts/task-retry-seams.mjs', "the retry of failed scheduled tasks no longer fits this upstream"],
   ];
   for (const [skill, script, problem] of steps) {
     if (!skills.includes(skill)) continue;
