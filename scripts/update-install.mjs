@@ -356,6 +356,7 @@ function refreshSkills(dir) {
     ['add-manager-panel', 'scripts/panel-barrel.mjs', "the panel's import could not be placed"],
     ['add-voice', 'scripts/voice-core-seams.mjs', "the voice channel's core changes no longer fit this upstream"],
     ['add-assistant-prompt', 'scripts/assistant-prompt-seams.mjs', "the assistant prompt's changes no longer fit this upstream"],
+    ['add-opencode-preinstall', 'scripts/opencode-preinstall-seams.mjs', "the preinstalled OpenCode plugin no longer fits this upstream's Dockerfile"],
   ];
   for (const [skill, script, problem] of steps) {
     if (!skills.includes(skill)) continue;

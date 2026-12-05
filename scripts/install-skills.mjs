@@ -3,14 +3,16 @@
  * Apply this repository's skills to a NanoClaw install with upstream's own skill engine, then record the new state
  * and restart the service. It is what `compose.mjs` does on a throw-away checkout, done on a real install.
  *
- *   node scripts/install-skills.mjs --install DIR [--skills add-manager-backup,add-manager-panel,add-voice,add-assistant-prompt]
+ *   node scripts/install-skills.mjs --install DIR [--skills add-manager-backup,add-manager-panel,add-voice,add-assistant-prompt,add-opencode-preinstall]
  *                                    [--no-restart] [--no-commit]
  *
  * It is also how newer versions of these skills reach an install whose NanoClaw has not changed (when
  * `update-install.mjs` finds nothing new upstream): run it again from an updated checkout of this repository.
  *
  * Run it as the user that owns the install. Each skill checks its prerequisites, copies its files, builds and runs
- * its tests; applying one again is safe.
+ * its tests; applying one again is safe. When a skill changed the agent image's Dockerfile (add-opencode-preinstall),
+ * the image is rebuilt with upstream's `container/build.sh` before the restart; NanoClaw rebuilds the images of
+ * groups with their own packages on top of it when they next start.
  *
  * Then the result is committed as one local commit and NanoClaw's upgrade marker is written for that commit: the host
  * compares the marker with HEAD at every start and refuses to run when they differ, so a commit made after the marker
@@ -28,7 +30,7 @@ import { APPLY_RUNNER } from './skill-runner.mjs';
 import { commitAll, markerMatches, stampMarker, treeIsClean } from './upgrade-marker.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const DEFAULT_SKILLS = ['add-manager-backup', 'add-manager-panel', 'add-voice', 'add-assistant-prompt'];
+export const DEFAULT_SKILLS = ['add-manager-backup', 'add-manager-panel', 'add-voice', 'add-assistant-prompt', 'add-opencode-preinstall'];
 /** Installed only when named with --skills: a channel not every install has (it needs a number of its own). */
 export const OPTIONAL_SKILLS = ['add-signal-number'];
 
@@ -57,6 +59,8 @@ export function parseArgs(argv) {
   flags.skills = all.filter((s) => flags.skills.includes(s));
   return flags;
 }
+
+const readIfExists = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
 
 function run(command, args, cwd, quiet = false) {
   if (!quiet) console.log(`\n$ ${command} ${args.join(' ')}`);
@@ -131,6 +135,7 @@ function main() {
   // Read before anything changes: whether the skills can be committed alone, and whether the marker was in order.
   const wasClean = treeIsClean(install);
   const markerWasCurrent = markerMatches(install);
+  const dockerfileBefore = readIfExists(path.join(install, 'container', 'Dockerfile'));
 
   fs.mkdirSync(path.join(install, '.claude', 'skills'), { recursive: true });
   // A skill already installed is refreshed first (the engine's install mode never replaces a file that exists).
@@ -184,6 +189,10 @@ function main() {
     const stamped = stampMarker(install, 'skills');
     if (stamped) fail(`the skills are committed but the upgrade marker could not be written: ${stamped}`);
     console.log('\ninstall-skills: committed (if anything changed), and the upgrade marker records HEAD');
+  }
+  if (readIfExists(path.join(install, 'container', 'Dockerfile')) !== dockerfileBefore) {
+    console.log('\ninstall-skills: the agent image\'s Dockerfile changed: rebuilding the image');
+    run('bash', ['container/build.sh'], install);
   }
   if (flags.restart) {
     if (!fs.existsSync(path.join(install, 'setup', 'lib', 'restart.sh'))) fail('setup/lib/restart.sh is missing: restart NanoClaw by hand');
