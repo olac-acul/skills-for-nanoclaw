@@ -194,7 +194,7 @@ INFO
 
 step_skills() {
   say "4. Backups, the manager panel, the assistant prompt, OpenCode's plugin in the image and the voice channel"
-  local skills="add-manager-backup,add-manager-panel,add-assistant-prompt,add-opencode-preinstall"
+  local skills="add-manager-backup,add-manager-panel,add-assistant-prompt,add-opencode-preinstall,add-opencode-rotate"
   note "The phone app NanoVoice talks to NanoClaw through a voice channel (needs a VPN or private network the phone reaches)."
   if ask_yes "Install the voice channel for NanoVoice?"; then
     skills="$skills,add-voice"

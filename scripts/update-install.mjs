@@ -357,6 +357,7 @@ function refreshSkills(dir) {
     ['add-voice', 'scripts/voice-core-seams.mjs', "the voice channel's core changes no longer fit this upstream"],
     ['add-assistant-prompt', 'scripts/assistant-prompt-seams.mjs', "the assistant prompt's changes no longer fit this upstream"],
     ['add-opencode-preinstall', 'scripts/opencode-preinstall-seams.mjs', "the preinstalled OpenCode plugin no longer fits this upstream's Dockerfile"],
+    ['add-opencode-rotate', 'scripts/opencode-rotate-seams.mjs', "OpenCode session rotation no longer fits this upstream's OpenCode provider"],
   ];
   for (const [skill, script, problem] of steps) {
     if (!skills.includes(skill)) continue;

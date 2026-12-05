@@ -6,7 +6,7 @@
 Skills that add to a clean upstream NanoClaw install without forking it: an installation is upstream plus the
 skills it has installed. It updates through upstream's own transactional updater, driven by this repository's
 `scripts/update-install.mjs`, which also refreshes the installed skills. The manager skills edit no
-upstream source file beyond one import line. `add-voice` and `add-assistant-prompt` also make small changes to core
+upstream source file beyond one import line. `add-voice`, `add-assistant-prompt` and `add-opencode-rotate` also make small changes to core
 or provider files, `add-opencode-preinstall` one step in the agent image's Dockerfile, listed in their own documentation, applied as exact anchored edits that stop and change nothing if upstream moves that code.
 
 | Skill | What it adds |
@@ -16,9 +16,10 @@ or provider files, `add-opencode-preinstall` one step in the agent image's Docke
 | [`add-voice`](.claude/skills/add-voice/SKILL.md) | A voice channel for the NanoVoice Android app: a token-protected WebSocket that streams the agent's replies to the phone and lets the agent run phone actions (timers, alarms, calendar changes with approval on the phone, music, notes, photos), with a setup script that enables it, wires it to an agent and shows what to enter in the app. |
 | [`add-assistant-prompt`](.claude/skills/add-assistant-prompt/SKILL.md) | A shorter prompt for OpenCode agents that work as personal assistants: a short assistant prompt instead of OpenCode's coding prompt, and its coding-only tools (sub-agents, to-do lists) switched off, about 3,000 tokens less in every request. |
 | [`add-opencode-preinstall`](.claude/skills/add-opencode-preinstall/SKILL.md) | OpenCode's plugin package installed in the agent image, so that OpenCode does not install it at every container start: in a fresh container that install blocks its server for minutes (turns end with nothing sent, or the container hits its memory limit). |
+| [`add-opencode-rotate`](.claude/skills/add-opencode-rotate/SKILL.md) | A new OpenCode session when the stored one has grown too large (its last request sent 50,000 tokens or more, settable), as the Claude provider does: without it a daily scheduled task or a long chat resumes the same session for months, and every request carries all of it. |
 | [`add-signal-number`](.claude/skills/add-signal-number/SKILL.md) | Signal with a number of its own for the assistant (not the owner's linked phone): it joins groups as a member, pictures and PDFs reach the agent as copies in its session, signal-cli's files are deleted, and only the allowed groups and the owner's direct messages get through. Optional: `install-skills.mjs` installs it only when named with `--skills`. |
 
-Install `add-manager-backup` first; the panel builds on it. `add-voice`, `add-assistant-prompt`, `add-opencode-preinstall` and `add-signal-number` stand alone.
+Install `add-manager-backup` first; the panel builds on it. `add-voice`, `add-assistant-prompt`, `add-opencode-preinstall`, `add-opencode-rotate` and `add-signal-number` stand alone.
 
 ## Guide
 

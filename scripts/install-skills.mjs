@@ -3,7 +3,7 @@
  * Apply this repository's skills to a NanoClaw install with upstream's own skill engine, then record the new state
  * and restart the service. It is what `compose.mjs` does on a throw-away checkout, done on a real install.
  *
- *   node scripts/install-skills.mjs --install DIR [--skills add-manager-backup,add-manager-panel,add-voice,add-assistant-prompt,add-opencode-preinstall]
+ *   node scripts/install-skills.mjs --install DIR [--skills add-manager-backup,add-manager-panel,add-voice,add-assistant-prompt,add-opencode-preinstall,add-opencode-rotate]
  *                                    [--no-restart] [--no-commit]
  *
  * It is also how newer versions of these skills reach an install whose NanoClaw has not changed (when
@@ -30,7 +30,7 @@ import { APPLY_RUNNER } from './skill-runner.mjs';
 import { commitAll, markerMatches, stampMarker, treeIsClean } from './upgrade-marker.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const DEFAULT_SKILLS = ['add-manager-backup', 'add-manager-panel', 'add-voice', 'add-assistant-prompt', 'add-opencode-preinstall'];
+export const DEFAULT_SKILLS = ['add-manager-backup', 'add-manager-panel', 'add-voice', 'add-assistant-prompt', 'add-opencode-preinstall', 'add-opencode-rotate'];
 /** Installed only when named with --skills: a channel not every install has (it needs a number of its own). */
 export const OPTIONAL_SKILLS = ['add-signal-number'];
 
