@@ -16,6 +16,9 @@
  *   summaries       when OpenCode summarizes a long conversation (auto-compaction), the voice app is told, the way
  *                   voice_working does (`voice-compaction.ts`). Optional: only where the OpenCode provider is
  *                   installed; skipped, not an error, without it;
+ *   web search      when the model starts a web tool for a voice request without calling voice_working first, the app
+ *                   gets the same "Cerco sul Web..." line (`voice-web-search.ts`), from the same events as the
+ *                   summaries. Optional in the same way;
  *   newest request  when the runner reads several voice requests together (the container was starting, the agent
  *                   was busy), its one answer is tied to the newest of them: the app waits for that one and drops what
  *                   belongs to an older request it interrupted. Routed by the first row, as for other channels, the
@@ -215,6 +218,21 @@ export const SEAMS = [
         replace:
           '    if (!pump.belongsTo(record.sessionID, sessionId)) return;\n    void announceCompaction(event); // the voice app shows that the conversation is being summarized\n',
         marker: 'void announceCompaction(event);',
+      },
+      {
+        name: 'import announceWebSearch',
+        anchor: "import { announceCompaction } from '../voice-compaction.js';\n",
+        replace:
+          "import { announceCompaction } from '../voice-compaction.js';\nimport { announceWebSearch } from '../voice-web-search.js';\n",
+        marker: "import { announceWebSearch } from '../voice-web-search.js';",
+      },
+      {
+        name: 'every event of the turn passes by the web search announcement',
+        anchor: '    void announceCompaction(event); // the voice app shows that the conversation is being summarized\n',
+        replace:
+          '    void announceCompaction(event); // the voice app shows that the conversation is being summarized\n' +
+          '    void announceWebSearch(event); // "Cerco sul Web..." when the model searches without voice_working\n',
+        marker: 'void announceWebSearch(event);',
       },
     ],
   },

@@ -9,13 +9,15 @@ import { SEAMS, apply, plan } from '../.claude/skills/add-voice/payload/scripts/
 
 const script = resolve('.claude/skills/add-voice/payload/scripts/voice-core-seams.mjs');
 
-/** A stand-in for each core file: the anchors of its edits among unrelated lines. */
+/** A stand-in for each core file: the anchors of its edits among unrelated lines. An edit that attaches to the text
+ *  an earlier edit of the same file puts in (the web search line after the compaction line) needs no anchor of its own. */
 function install() {
   const root = mkdtempSync(join(tmpdir(), 'seams-'));
   for (const { file, edits } of SEAMS) {
     const full = join(root, file);
     mkdirSync(dirname(full), { recursive: true });
-    writeFileSync(full, ['// unrelated start', ...edits.map((e) => e.anchor), '// unrelated end', ''].join('\n'));
+    const own = edits.filter((e, i) => !edits.slice(0, i).some((earlier) => earlier.replace.includes(e.anchor)));
+    writeFileSync(full, ['// unrelated start', ...own.map((e) => e.anchor), '// unrelated end', ''].join('\n'));
   }
   return root;
 }

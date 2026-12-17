@@ -8,7 +8,7 @@ Reverses what the skill added. The wiring rows and the sender are your runtime d
    - `import './phone.js';` from `container/agent-runner/src/mcp-tools/index.ts`
 3. Before deleting any file, undo the core edits that import the skill's files, or no agent container starts any more (a module would be missing). Revert these with `git checkout <file>` if your tree was clean when they were applied (`node scripts/voice-core-seams.mjs --check` lists what is in place):
    - `container/agent-runner/src/poll-loop.ts`, which imports `prompt-attachments.ts`;
-   - `container/agent-runner/src/providers/opencode-turn.ts`, which imports `voice-compaction.ts` (OpenCode only);
+   - `container/agent-runner/src/providers/opencode-turn.ts`, which imports `voice-compaction.ts` and `voice-web-search.ts` (OpenCode only);
    - `container/agent-runner/src/providers/opencode-config.ts`, which imports `voice-instructions-filter.ts` (OpenCode only; if the assistant prompt skill is installed, put its edit back afterwards with `node scripts/assistant-prompt-seams.mjs`).
 4. Delete the copied files:
 
@@ -23,6 +23,8 @@ container/agent-runner/src/voice-compaction.test.ts
 container/agent-runner/src/voice-compaction.ts
 container/agent-runner/src/voice-instructions-filter.test.ts
 container/agent-runner/src/voice-instructions-filter.ts
+container/agent-runner/src/voice-web-search.test.ts
+container/agent-runner/src/voice-web-search.ts
 scripts/tsconfig.voice-setup.json
 scripts/voice-core-seams.mjs
 scripts/voice-setup.ts
