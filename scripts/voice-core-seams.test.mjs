@@ -161,10 +161,33 @@ test('fits a newer upstream too: each edit takes the newer form of its anchor wh
     }
     // inReplyTo after deliveryId, never between the instance and deliveryId.
     const delivery = read(root, 'src/delivery.ts');
-    assert.ok(delivery.includes('    deliverInstance,\n    deliveryId,\n    msg.inReplyTo,\n'));
-    assert.ok(!delivery.includes('    deliverInstance,\n    msg.inReplyTo,\n'));
+    assert.ok(delivery.includes('        deliverInstance,\n        deliveryId,\n        msg.inReplyTo,\n'));
+    assert.ok(!delivery.includes('deliverInstance,\n        msg.inReplyTo,\n'));
     assert.deepEqual(apply(root), []); // and again: nothing
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+/** upstream's delivery call before and since e0a2a3d3 (18/12/2026, the call moved into a try): inReplyTo follows
+ *  deliveryId in both, never between the instance and deliveryId. */
+test('inReplyTo goes after deliveryId in each form of the delivery call', () => {
+  const edits = SEAMS.find((s) => s.file === 'src/delivery.ts').edits;
+  const call = (pad) =>
+    [`${pad}platformMsgId = await deliveryAdapter.deliver(`, `${pad}  msg.channelType,`, `${pad}  files,`,
+      `${pad}  deliverInstance,`, `${pad}  deliveryId,`, `${pad});`].join('\n') + '\n';
+  for (const pad of ['      ', '  ']) {
+    const root = mkdtempSync(join(tmpdir(), 'seams-delivery-'));
+    try {
+      const full = join(root, 'src/delivery.ts');
+      mkdirSync(dirname(full), { recursive: true });
+      writeFileSync(full, `${edits[0].newer[0].anchor}\n${call(pad)}`);
+      apply(root, [{ file: 'src/delivery.ts', edits }]);
+      const text = read(root, 'src/delivery.ts');
+      assert.ok(text.includes(`${pad}  deliverInstance,\n${pad}  deliveryId,\n${pad}  msg.inReplyTo,\n${pad});`), JSON.stringify(pad));
+      assert.equal(text.split('msg.inReplyTo').length - 1, 1);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   }
 });

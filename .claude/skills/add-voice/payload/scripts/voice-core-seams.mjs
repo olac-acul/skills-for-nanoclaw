@@ -257,8 +257,16 @@ export const SEAMS = [
       },
       {
         name: 'inReplyTo passed on delivery',
-        // In newer upstream the old anchor still occurs once, but inReplyTo must follow deliveryId: tried first.
-        newer: [{ anchor: '    deliverInstance,\n    deliveryId,\n', replace: '    deliverInstance,\n    deliveryId,\n    msg.inReplyTo,\n' }],
+        // In newer upstream the old anchor still occurs once, but inReplyTo must follow deliveryId: tried first. Since
+        // upstream e0a2a3d3 (18/12/2026) the call sits in a try inside a loop, eight spaces in: that form comes first,
+        // or the four-space one would not match and the old anchor would put inReplyTo before deliveryId.
+        newer: [
+          {
+            anchor: '        deliverInstance,\n        deliveryId,\n',
+            replace: '        deliverInstance,\n        deliveryId,\n        msg.inReplyTo,\n',
+          },
+          { anchor: '    deliverInstance,\n    deliveryId,\n', replace: '    deliverInstance,\n    deliveryId,\n    msg.inReplyTo,\n' },
+        ],
         anchor: '    deliverInstance,\n',
         replace: '    deliverInstance,\n    msg.inReplyTo,\n',
         marker: '    msg.inReplyTo,\n',
