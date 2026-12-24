@@ -10,6 +10,8 @@ import type { ChannelSetup, InboundMessage } from './adapter.js';
 import {
   actionResultText,
   fileFrame,
+  frameForApp,
+  SHOWS_ALL,
   canonicalPairingCode,
   cleanAlertText,
   cleanDeviceName,
@@ -354,7 +356,8 @@ describe('voice adapter', () => {
 
   it('sends a picture by name only when it is too big or the app cannot show it', () => {
     const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(8)]);
-    expect(fileFrame({ filename: 'a.png', data: png }, false)).toEqual({
+    const pictures = { images: true, files: false };
+    expect(fileFrame({ filename: 'a.png', data: png }, { images: false, files: false })).toEqual({
       type: 'file',
       name: 'a.png',
       size: 16,
@@ -362,10 +365,39 @@ describe('voice adapter', () => {
       reason: 'app',
     });
     const big = Buffer.concat([png, Buffer.alloc(10 * 1024 * 1024)]);
-    expect(fileFrame({ filename: 'b.png', data: big }, true)).toMatchObject({ reason: 'size', mime: 'image/png' });
-    expect(fileFrame({ filename: 'b.png', data: big }, true)).not.toHaveProperty('data');
+    expect(fileFrame({ filename: 'b.png', data: big }, pictures)).toMatchObject({ reason: 'size', mime: 'image/png' });
+    expect(fileFrame({ filename: 'b.png', data: big }, pictures)).not.toHaveProperty('data');
     // the name is the file's own, without folders or control characters
-    expect(fileFrame({ filename: '../x/\u0007c.txt', data: Buffer.from('x') }, true)).toMatchObject({ name: 'c.txt' });
+    expect(fileFrame({ filename: '../x/\u0007c.txt', data: Buffer.from('x') }, pictures)).toMatchObject({
+      name: 'c.txt',
+      reason: 'type',
+    });
+  });
+
+  it('sends a document with its data and type to an app that keeps documents, and by name to an older one', () => {
+    const pdf = Buffer.from('%PDF-1.7 synthetic');
+    const both = { images: true, files: true };
+    expect(fileFrame({ filename: 'Spese.PDF', data: pdf }, both, 'm1')).toEqual({
+      type: 'file',
+      reply_to: 'm1',
+      name: 'Spese.PDF',
+      size: pdf.length,
+      mime: 'application/pdf',
+      data: pdf.toString('base64'),
+    });
+    expect(fileFrame({ filename: 'dati.xyz', data: pdf }, both)).toMatchObject({ mime: 'application/octet-stream' });
+    const big = Buffer.alloc(10 * 1024 * 1024 + 1);
+    expect(fileFrame({ filename: 'grande.csv', data: big }, both)).toMatchObject({ reason: 'size', mime: 'text/csv' });
+    // Kept for an offline phone with everything, then cut to what the app that connects shows.
+    const kept = fileFrame({ filename: 'Spese.pdf', data: pdf }, SHOWS_ALL);
+    expect(frameForApp(kept, both)).toBe(kept);
+    expect(frameForApp(kept, { images: true, files: false })).toEqual({
+      type: 'file',
+      name: 'Spese.pdf',
+      size: pdf.length,
+      mime: 'application/pdf',
+      reason: 'type',
+    });
   });
 
   it('ties the reply and its action to the request when in_reply_to carries the agent group, as the router stores it', async () => {

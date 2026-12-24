@@ -38,6 +38,9 @@ import {
   cleanAlertText,
   cleanDeviceName,
   fileFrame,
+  frameForApp,
+  SHOWS_ALL,
+  type AppShows,
   forThisApp,
   hashPairingCode,
   NO_CHOICES_TEXT,
@@ -260,7 +263,7 @@ export function createVoiceAdapter(opts: VoiceAdapterOptions): VoiceAdapter {
 
   let client: WebSocket | null = null;
   let capabilities: Set<string> | null = null; // null until the client's hello
-  let showsImages = false; // the client's hello says it shows the pictures the agent sends
+  let shows: AppShows = { images: false, files: false }; // the client's hello says what it shows of the agent's files
   let actionCounter = 0;
   /** By the app's message id. */
   const exchanges = new Map<string, Exchange>();
@@ -549,17 +552,15 @@ export function createVoiceAdapter(opts: VoiceAdapterOptions): VoiceAdapter {
           : [],
       );
       clientLocale = typeof msg.locale === 'string' ? msg.locale.slice(0, 20) : undefined;
-      showsImages = Array.isArray(msg.shows) && msg.shows.includes('image');
+      const said = Array.isArray(msg.shows) ? msg.shows : [];
+      shows = { images: said.includes('image'), files: said.includes('file') };
       connectedAt = new Date().toISOString();
       log.info('Voice client connected', { capabilities: [...capabilities], locale: clientLocale });
       writeStatus(true);
       if (pendingNotify.length || pendingFiles.length) {
         for (const text of pendingNotify.splice(0)) send(ws, { type: 'notify', text });
-        // Kept as the frame for an app that shows pictures; without the picture for one that does not.
-        for (const frame of pendingFiles.splice(0)) {
-          const { data, ...rest } = frame;
-          send(ws, showsImages || data === undefined ? frame : { ...rest, reason: 'app' });
-        }
+        // Kept with the data; sent without it to an app that does not show that kind of file.
+        for (const frame of pendingFiles.splice(0)) send(ws, frameForApp(frame, shows));
         persistPending();
       }
       announcePause();
@@ -1053,9 +1054,9 @@ export function createVoiceAdapter(opts: VoiceAdapterOptions): VoiceAdapter {
         // A file sent on its own (a chart with a scheduled recap) goes to the chat, kept while the phone is offline.
         for (const file of files) {
           if (client && client.readyState === WebSocket.OPEN && capabilities) {
-            send(client, fileFrame(file, showsImages));
+            send(client, fileFrame(file, shows));
           } else {
-            pendingFiles.push(fileFrame(file, true));
+            pendingFiles.push(fileFrame(file, SHOWS_ALL));
             while (pendingFiles.length > PENDING_FILES_MAX) pendingFiles.shift();
             persistPending();
             void wakePhone();
@@ -1080,7 +1081,7 @@ export function createVoiceAdapter(opts: VoiceAdapterOptions): VoiceAdapter {
         send(client, { type: 'delta', reply_to: live.id, text: live.deltas > 0 ? ` ${text}` : text });
         live.deltas++;
       }
-      for (const file of files) send(client, fileFrame(file, showsImages, live.id));
+      for (const file of files) send(client, fileFrame(file, shows, live.id));
       let refused = false; // an action the app does not have: the agent's answer to that comes in this reply
       if (action) {
         const actionId = `a${++actionCounter}`;

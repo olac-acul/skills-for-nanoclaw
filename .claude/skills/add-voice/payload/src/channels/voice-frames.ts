@@ -20,8 +20,54 @@ export const IMAGE_TYPES: Record<string, { ext: string; magic: (b: Buffer) => bo
     magic: (b) => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP',
   },
 };
-/** A picture the agent sends (send_file) goes to the app up to this size; a bigger one, like any other file, by name. */
+/** A file the agent sends (send_file) goes to the app with its data up to this size; a bigger one by name only. */
 const MAX_OUT_IMAGE_BYTES = 10 * 1024 * 1024;
+/**
+ * The type a document is announced with, by its name (the app hands it to another app to open: a PDF viewer, a sheet).
+ * Anything else goes as application/octet-stream.
+ */
+const DOCUMENT_TYPES: Record<string, string> = {
+  pdf: 'application/pdf',
+  txt: 'text/plain',
+  md: 'text/markdown',
+  csv: 'text/csv',
+  json: 'application/json',
+  html: 'text/html',
+  ics: 'text/calendar',
+  vcf: 'text/vcard',
+  gpx: 'application/gpx+xml',
+  zip: 'application/zip',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  odt: 'application/vnd.oasis.opendocument.text',
+  ods: 'application/vnd.oasis.opendocument.spreadsheet',
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  mp4: 'video/mp4',
+};
+
+/** What the connected app said it shows of the files the agent sends (its hello's `shows`). */
+export interface AppShows {
+  images: boolean;
+  /** Documents (any file that is not a picture): kept in the chat, to open with another app or save. */
+  files: boolean;
+}
+
+/** Everything: how a frame is kept for an app that is offline, then cut to what it shows when it connects. */
+export const SHOWS_ALL: AppShows = { images: true, files: true };
+
+/**
+ * A kept frame as the app that connected can take it: its data stays only for what that app shows. A document for an
+ * app that shows none goes by name, as before documents were sent (`reason: 'type'`).
+ */
+export function frameForApp(frame: Record<string, unknown>, shows: AppShows): Record<string, unknown> {
+  if (frame.data === undefined) return frame;
+  const picture = typeof frame.mime === 'string' && frame.mime in IMAGE_TYPES;
+  if (picture ? shows.images : shows.files) return frame;
+  const { data: _data, ...rest } = frame;
+  return { ...rest, reason: picture ? 'app' : 'type' };
+}
 const WORKING_MARKER = /\[\[working\]\]/g;
 const ACTION_MARKER = /\[\[action:[a-z_]*(?:[ \t]+\{[^\n]*?\})?\]\]/g;
 /** An action's name, and a capability the app declares. */
@@ -143,10 +189,11 @@ export function actionResultText(actionId: string, ok: boolean, detail: unknown)
 
 /**
  * The `file` frame for a file the agent sent. A picture (JPEG, PNG or WebP by its first bytes, not by its name) up to
- * MAX_OUT_IMAGE_BYTES goes with its data to an app that said it shows pictures; anything else goes by name and size
+ * MAX_OUT_IMAGE_BYTES goes with its data to an app that said it shows pictures; any other file of that size goes with
+ * its data, and a type guessed from its name, to an app that said it keeps documents. The rest goes by name and size
  * only, with the reason, so the app can say it came instead of the file vanishing.
  */
-export function fileFrame(file: OutboundFile, showsImages: boolean, replyTo?: string): Record<string, unknown> {
+export function fileFrame(file: OutboundFile, shows: AppShows, replyTo?: string): Record<string, unknown> {
   // eslint-disable-next-line no-control-regex -- removing control characters is the point
   const name = (file.filename.split(/[\\/]/).pop() ?? '').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 120) || 'file';
   const mime = Object.keys(IMAGE_TYPES).find((type) => IMAGE_TYPES[type].magic(file.data));
@@ -156,9 +203,14 @@ export function fileFrame(file: OutboundFile, showsImages: boolean, replyTo?: st
     name,
     size: file.data.length,
   };
-  if (!mime) return { ...frame, reason: 'type' };
+  if (!mime) {
+    if (!shows.files) return { ...frame, reason: 'type' };
+    const type = DOCUMENT_TYPES[name.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
+    if (file.data.length > MAX_OUT_IMAGE_BYTES) return { ...frame, mime: type, reason: 'size' };
+    return { ...frame, mime: type, data: file.data.toString('base64') };
+  }
   if (file.data.length > MAX_OUT_IMAGE_BYTES) return { ...frame, mime, reason: 'size' };
-  if (!showsImages) return { ...frame, mime, reason: 'app' };
+  if (!shows.images) return { ...frame, mime, reason: 'app' };
   return { ...frame, mime, data: file.data.toString('base64') };
 }
 
