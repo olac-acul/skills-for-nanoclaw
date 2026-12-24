@@ -667,10 +667,16 @@ export function createSignalAdapter(config: {
   groupAllow?: Set<string> | null;
   /** The profile name set at start; none leaves the profile as it is (a dedicated number named at registration). */
   profileName?: string;
+  /** Waits between attempts to reach signal-cli again after the connection dropped (doubling up to max). */
+  reconnectMs?: { min: number; max: number };
 }): ChannelAdapter {
   let daemon: DaemonHandle | null = null;
   let tcp: SignalTcpClient | null = null;
   let connected = false;
+  let stopped = false;
+  const reconnectMs = config.reconnectMs ?? { min: 1_000, max: 60_000 };
+  let reconnectDelay = reconnectMs.min;
+  let reconnectTimer: NodeJS.Timeout | null = null;
   const echoCache = new EchoCache();
   let setup: ChannelSetup | null = null;
   let sweepTimer: NodeJS.Timeout | null = null;
@@ -888,8 +894,13 @@ export function createSignalAdapter(config: {
 
   // -- send helpers --
 
+  /** Thrown, not logged and forgotten: the host keeps the message and tries again, instead of marking it delivered. */
+  function notConnected(): Error {
+    return new Error('Signal is not connected to signal-cli (reconnecting): the delivery is tried again');
+  }
+
   async function sendText(platformId: string, text: string): Promise<void> {
-    if (!connected || !tcp) return;
+    if (!connected || !tcp) throw notConnected();
 
     echoCache.remember(platformId, text);
 
@@ -925,6 +936,7 @@ export function createSignalAdapter(config: {
         }
       } catch (err) {
         log.error('Signal: send failed', { platformId, err });
+        throw err;
       }
     }
 
@@ -942,8 +954,8 @@ export function createSignalAdapter(config: {
    * caption colliding with signal-cli's per-message size limits.
    */
   async function sendAttachments(platformId: string, files: { filename: string; data: Buffer }[]): Promise<void> {
-    if (!connected || !tcp) return;
     if (files.length === 0) return;
+    if (!connected || !tcp) throw notConnected();
 
     const tempPaths: string[] = [];
     for (const file of files) {
@@ -965,6 +977,7 @@ export function createSignalAdapter(config: {
       log.info('Signal attachments sent', { platformId, count: files.length, filenames: files.map((f) => f.filename) });
     } catch (err) {
       log.error('Signal: attachment send failed', { platformId, count: files.length, err });
+      throw err;
     } finally {
       for (const p of tempPaths) {
         try {
@@ -973,6 +986,60 @@ export function createSignalAdapter(config: {
           /* best-effort cleanup */
         }
       }
+    }
+  }
+
+  // -- connection --
+
+  /** Opens the JSON-RPC connection to signal-cli; a drop of this connection starts the reconnection. */
+  async function openTcp(): Promise<SignalTcpClient> {
+    const client = new SignalTcpClient(config.tcpHost, config.tcpPort);
+    await client.connect({ onNotification: handleNotification, onClose: () => lost(client) });
+    tcp = client;
+    return client;
+  }
+
+  function lost(client: SignalTcpClient): void {
+    if (client !== tcp || !connected) return;
+    connected = false;
+    log.warn('Signal channel lost TCP connection to signal-cli daemon: reconnecting', {
+      account: config.account,
+      host: config.tcpHost,
+      port: config.tcpPort,
+    });
+    scheduleReconnect();
+  }
+
+  function scheduleReconnect(): void {
+    if (stopped || reconnectTimer) return;
+    const delay = reconnectDelay;
+    reconnectDelay = Math.min(reconnectDelay * 2, reconnectMs.max);
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      void reconnect();
+    }, delay);
+    reconnectTimer.unref();
+  }
+
+  async function reconnect(): Promise<void> {
+    if (stopped) return;
+    try {
+      // A daemon of our own that died is started again; one run by someone else is only waited for.
+      if (config.manageDaemon && (!daemon || daemon.isExited())) {
+        daemon = spawnSignalDaemon(config.cliPath, config.account, config.tcpHost, config.tcpPort);
+        if (!(await waitForDaemon())) throw new Error('signal-cli did not start');
+      }
+      await openTcp();
+      if (stopped) {
+        tcp?.close();
+        return;
+      }
+      connected = true;
+      reconnectDelay = reconnectMs.min;
+      log.info('Signal channel reconnected', { account: config.account });
+    } catch (err) {
+      log.warn('Signal: reconnection failed, trying again', { err: String(err), inMs: reconnectDelay });
+      scheduleReconnect();
     }
   }
 
@@ -1019,34 +1086,20 @@ export function createSignalAdapter(config: {
         }
       }
 
-      tcp = new SignalTcpClient(config.tcpHost, config.tcpPort);
-      await tcp.connect({
-        onNotification: handleNotification,
-        // Signal the adapter that the daemon dropped us. No auto-reconnect yet
-        // — subsequent deliver/setTyping calls short-circuit on `connected`
-        // and log rather than throw into the retry loop. Operators see this in
-        // logs/nanoclaw.log and can restart the service.
-        onClose: () => {
-          if (!connected) return;
-          connected = false;
-          log.warn('Signal channel lost TCP connection to signal-cli daemon', {
-            account: config.account,
-            host: config.tcpHost,
-            port: config.tcpPort,
-          });
-        },
-      });
+      stopped = false;
+      // A drop later on is reconnected with growing waits; meanwhile deliveries throw and the host tries them again.
+      const client = await openTcp();
 
       if (config.profileName) {
         try {
-          await tcp.rpc('updateProfile', { name: config.profileName, account: config.account });
+          await client.rpc('updateProfile', { name: config.profileName, account: config.account });
         } catch {
           log.debug('Signal: could not set profile name');
         }
       }
 
       try {
-        await tcp.rpc('updateConfiguration', {
+        await client.rpc('updateConfiguration', {
           typingIndicators: true,
           account: config.account,
         });
@@ -1067,7 +1120,10 @@ export function createSignalAdapter(config: {
     },
 
     async teardown(): Promise<void> {
+      stopped = true;
       connected = false;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      reconnectTimer = null;
       if (sweepTimer) clearInterval(sweepTimer);
       sweepTimer = null;
       tcp?.close();

@@ -49,6 +49,8 @@ Copy the library, its tests and the script. The copy is safe to repeat.
 ```nc:copy
 payload/scripts/manager-backup.ts -> scripts/manager-backup.ts
 payload/scripts/tsconfig.manager-backup.json -> scripts/tsconfig.manager-backup.json
+payload/src/modules/manager-backup/alert.test.ts -> src/modules/manager-backup/alert.test.ts
+payload/src/modules/manager-backup/alert.ts -> src/modules/manager-backup/alert.ts
 payload/src/modules/manager-backup/bundle.test.ts -> src/modules/manager-backup/bundle.test.ts
 payload/src/modules/manager-backup/bundle.ts -> src/modules/manager-backup/bundle.ts
 payload/src/modules/manager-backup/cli-args.test.ts -> src/modules/manager-backup/cli-args.test.ts
@@ -113,8 +115,9 @@ as `best-effort` otherwise (a file that changed while it was read is then kept
 at its announced size). Stop the service first for a `cold` backup.
 
 **Scheduled backups.** A weekly backup that needs no person: a systemd user timer runs
-`scheduled --keep N`, which waits briefly for idle agents, backs up, and deletes scheduled backups beyond the
-newest N (manual ones are never deleted). It uses one key of its own, created once and kept in a `0600` file;
+`scheduled --keep N`, which waits briefly for idle agents, backs up, reads the new backup through once with its
+key, and deletes scheduled backups beyond the newest N (manual ones are never deleted). A run that fails sends an
+alert to the NanoVoice app when the voice channel (`add-voice`) is installed. It uses one key of its own, created once and kept in a `0600` file;
 see the guide's *Scheduled backups*.
 
 ```bash

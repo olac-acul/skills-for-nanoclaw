@@ -40,9 +40,20 @@ interface Lead {
 }
 
 /** Queue an action for the phone; the adapter turns it into an `action` frame. */
+/**
+ * The phone runs an action only for a request the person is making from the app right now (the channel drops any
+ * other). Said here, before the action is written, so the agent never waits for an outcome that will not come.
+ */
+const NOBODY_ASKING =
+  'nobody is asking from the NanoVoice app right now (this is a scheduled task, or a message from another channel), ' +
+  'and the phone runs actions only for a request made from the app. Do not call phone tools in this turn: write the ' +
+  'person a short message instead with what to do (for example "Ricordati di mettere la sveglia alle 7:30"); it ' +
+  'reaches the phone as a notification.';
+
 async function sendAction(name: string, args: Record<string, unknown>, lead?: Lead) {
   const dest = voiceDestination();
   if (!dest?.platformId) return { error: 'no voice channel is wired to this agent: the phone cannot be reached' };
+  if (getCurrentReplyRoute()?.channelType !== 'voice') return { error: NOBODY_ASKING };
   const seq = await writeMessageOut({
     id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     in_reply_to: getCurrentInReplyTo(),

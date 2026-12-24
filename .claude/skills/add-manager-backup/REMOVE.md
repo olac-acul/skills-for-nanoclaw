@@ -23,6 +23,8 @@ not touched; delete them yourself if you want them gone.
 ```text files
 scripts/manager-backup.ts
 scripts/tsconfig.manager-backup.json
+src/modules/manager-backup/alert.test.ts
+src/modules/manager-backup/alert.ts
 src/modules/manager-backup/bundle.test.ts
 src/modules/manager-backup/bundle.ts
 src/modules/manager-backup/cli-args.test.ts

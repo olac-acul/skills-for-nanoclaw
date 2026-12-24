@@ -626,9 +626,13 @@ sudo loginctl enable-linger "$USER"      # once: lets the timer run without a lo
   you separately. Without the key a scheduled backup cannot be opened, so losing it loses them all.
   `init-key` never replaces an existing key.
 - **What a run does.** It waits up to five minutes for agents that are in the middle of a message, then
-  backs up anyway (the backup says whether it was `quiescent` or `best-effort`), then deletes scheduled
+  backs up anyway (the backup says whether it was `quiescent` or `best-effort`), reads the new backup through
+  once with the key (one that cannot be opened is found now, not on the day it is needed), then deletes scheduled
   backups beyond the newest `--keep`. **Manual backups are never deleted by it.** It refuses to start when the
   disk is too full for another backup, and keeps the older ones if a new one fails.
+- **When it fails.** With the voice channel installed, the phone gets an alert in the NanoVoice app saying
+  what went wrong (the disk full, the key missing, a backup that does not verify). Without it, look at the
+  journal (below) or at the date of the last scheduled backup on the panel.
 - **When.** The time is the machine's local time, with up to ten minutes of random delay. If the machine
   was off at that time, the backup runs at the next start (`Persistent`).
 - **Look at it.** `schedule status` shows the key, the timer, the next run and the scheduled backups kept.

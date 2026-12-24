@@ -37,6 +37,7 @@ import {
   onVoiceChannel,
 } from './phone.js';
 
+/** The voice channel wired, and the turn answering a request made from the app (the usual case). */
 function seedVoiceDestination(): void {
   getInboundDb()
     .prepare(
@@ -44,6 +45,7 @@ function seedVoiceDestination(): void {
        VALUES ('voice', 'Voice', 'channel', 'voice', 'voice:default', NULL)`,
     )
     .run();
+  setCurrentReplyRoute({ inReplyTo: 'm1', channelType: 'voice', platformId: 'voice:default', threadId: null });
 }
 
 /** The outbound content as the old marker text, so expectations read as they always did. */
@@ -80,6 +82,16 @@ describe('phone_set_timer MCP tool', () => {
     const result = await phoneSetTimer.handler({ seconds: 60 });
 
     expect(result.isError).toBe(true);
+    expect(getUndeliveredMessages()).toHaveLength(0);
+  });
+
+  it('refuses in a turn that answers no request from the app (a scheduled task) and says to send a message', async () => {
+    seedVoiceDestination();
+    setCurrentReplyRoute({ inReplyTo: 'task-1', channelType: null, platformId: null, threadId: null } as never);
+    for (const result of [await phoneSetTimer.handler({ seconds: 60 }), await phoneSetAlarm.handler({ hour: 7 })]) {
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result)).toContain('nobody is asking from the NanoVoice app');
+    }
     expect(getUndeliveredMessages()).toHaveLength(0);
   });
 

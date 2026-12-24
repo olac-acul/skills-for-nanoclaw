@@ -56,6 +56,7 @@ import {
   scheduledKeyPath,
   validateSchedule,
 } from '../src/modules/manager-backup/schedule.js';
+import type { BackupHost } from '../src/modules/manager-backup/host.js';
 import { BackupService } from '../src/modules/manager-backup/service.js';
 import { readHidden } from '../src/modules/manager-backup/terminal.js';
 import { countBusySessions, createUpstreamHost } from '../src/modules/manager-backup/upstream-host.js';
@@ -379,27 +380,16 @@ async function main(): Promise<void> {
         `OK: ${result.entries} entries, ${result.files} files, ${human(result.bytes)} of content, release ${printable(result.manifest.source.version)}`,
       );
     } else if (command === 'scheduled') {
-      const { keep } = validateSchedule({ keep: flags.get('keep') });
-      const key = readScheduledKey(scheduledKeyPath(os.homedir()));
-      assertFreeSpace(backupsDir(flags), service);
-      const stopped = !(await hostIsRunning(host));
-      // Wait a while for agents to finish a message so the copy is consistent, then go ahead either way.
-      const { record } = await service.create({
-        hostStopped: stopped,
-        force: true,
-        waitMs: 5 * 60_000,
-        key,
-        trigger: 'scheduled',
-      });
-      console.log(
-        `Scheduled backup ${printable(record.id)} (${human(record.bytes)}, ${printable(record.consistency)}) written to ${printable(service.fileFor(record.id))}`,
-      );
-      const removed = service.pruneScheduled(keep);
-      console.log(
-        removed.length
-          ? `Removed ${removed.length} older scheduled backup(s): ${removed.map(printable).join(', ')}`
-          : `No older scheduled backups to remove (keeping the last ${keep})`,
-      );
+      try {
+        await scheduledBackup(service, host, flags);
+      } catch (error) {
+        // Nobody reads the journal of a weekly timer: the phone hears it, when the voice channel is installed.
+        const { alertPhone, backupFailedText } = await import('../src/modules/manager-backup/alert.js');
+        const env = readEnvFile(['VOICE_BIND_HOST', 'VOICE_CHANNEL_PORT']);
+        const outcome = await alertPhone(backupFailedText(error), { dataDir: DATA_DIR, env });
+        if (outcome === 'failed') console.error('manager-backup: the alert to the phone could not be sent either');
+        throw error;
+      }
     } else if (command === 'prune') {
       const keepLast = wholeNumber('keep-last', flags.get('keep-last'), 1, 7);
       const keepMonthly = wholeNumber('keep-monthly', flags.get('keep-monthly'), 0, 6);
@@ -415,6 +405,48 @@ async function main(): Promise<void> {
   } finally {
     await closeDb();
   }
+}
+
+/**
+ * The weekly run of the timer: back up, read the new backup through once with its key (a backup that cannot be opened
+ * is found now, not on the day it is needed), then delete the scheduled backups beyond the newest `keep`. A failure at
+ * any step keeps the older ones.
+ */
+async function scheduledBackup(
+  service: BackupService,
+  host: BackupHost,
+  flags: Map<string, string | true>,
+): Promise<void> {
+  const { keep } = validateSchedule({ keep: flags.get('keep') });
+  const key = readScheduledKey(scheduledKeyPath(os.homedir()));
+  assertFreeSpace(backupsDir(flags), service);
+  const stopped = !(await hostIsRunning(host));
+  // Wait a while for agents to finish a message so the copy is consistent, then go ahead either way.
+  const { record } = await service.create({
+    hostStopped: stopped,
+    force: true,
+    waitMs: 5 * 60_000,
+    key,
+    trigger: 'scheduled',
+  });
+  const file = service.fileFor(record.id);
+  console.log(
+    `Scheduled backup ${printable(record.id)} (${human(record.bytes)}, ${printable(record.consistency)}) written to ${printable(file)}`,
+  );
+  const { verifyBundle } = await import('../src/modules/manager-backup/bundle.js');
+  try {
+    const checked = await verifyBundle(file, key);
+    console.log(`Verified: ${checked.entries} entries, ${checked.files} files`);
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    throw new Error(`the new backup ${record.id} does not verify (${why}); the older backups were kept`);
+  }
+  const removed = service.pruneScheduled(keep);
+  console.log(
+    removed.length
+      ? `Removed ${removed.length} older scheduled backup(s): ${removed.map(printable).join(', ')}`
+      : `No older scheduled backups to remove (keeping the last ${keep})`,
+  );
 }
 
 main().catch((error: unknown) => {

@@ -44,7 +44,12 @@ function createFakeSocket(): EventEmitter & {
     try {
       const req = JSON.parse(data.trim());
       const result = tcpRef.rpcResponses.get(req.method) ?? { ok: true };
-      const response = JSON.stringify({ jsonrpc: '2.0', id: req.id, result }) + '\n';
+      // { rpcError: '...' } answers with a JSON-RPC error, as signal-cli does when it refuses a send.
+      const reply =
+        result && typeof result === 'object' && 'rpcError' in result
+          ? { error: { message: (result as { rpcError: string }).rpcError } }
+          : { result };
+      const response = JSON.stringify({ jsonrpc: '2.0', id: req.id, ...reply }) + '\n';
       setImmediate(() => sock.emit('data', Buffer.from(response)));
     } catch {
       /* ignore */
@@ -163,6 +168,43 @@ describe('SignalAdapter', () => {
   // --- Connection lifecycle ---
 
   describe('connection lifecycle', () => {
+    it('reconnects by itself after signal-cli drops the connection, and deliveries meanwhile throw', async () => {
+      const adapter = createAdapter({ reconnectMs: { min: 10, max: 40 } });
+      await adapter.setup(createMockSetup());
+      const first = tcpRef.fakeSocket;
+      first.emit('close'); // the daemon went away
+      expect(adapter.isConnected()).toBe(false);
+      // Thrown, so the host keeps the message and tries again instead of marking it delivered.
+      await expect(
+        adapter.deliver('+15555550123', null, { kind: 'chat', content: { text: 'ciao' } } as never),
+      ).rejects.toThrow(/not connected/);
+      await vi.waitFor(() => expect(adapter.isConnected()).toBe(true));
+      expect(tcpRef.fakeSocket).not.toBe(first);
+      await adapter.deliver('+15555550123', null, { kind: 'chat', content: { text: 'ciao' } } as never);
+      expect(getRpcCallsForMethod('send')).toHaveLength(1);
+      await adapter.teardown();
+    });
+
+    it('does not reconnect after teardown', async () => {
+      const adapter = createAdapter({ reconnectMs: { min: 10, max: 40 } });
+      await adapter.setup(createMockSetup());
+      await adapter.teardown();
+      const after = tcpRef.fakeSocket;
+      await new Promise((r) => setTimeout(r, 60));
+      expect(tcpRef.fakeSocket).toBe(after);
+      expect(adapter.isConnected()).toBe(false);
+    });
+
+    it('throws when signal-cli refuses a send, so the host retries it', async () => {
+      const adapter = createAdapter();
+      await adapter.setup(createMockSetup());
+      tcpRef.rpcResponses.set('send', { rpcError: 'Untrusted identity' });
+      await expect(
+        adapter.deliver('+15555550123', null, { kind: 'chat', content: { text: 'ciao' } } as never),
+      ).rejects.toThrow(/Untrusted identity/);
+      await adapter.teardown();
+    });
+
     it('connects when daemon is reachable', async () => {
       const adapter = createAdapter();
       const cfg = createMockSetup();

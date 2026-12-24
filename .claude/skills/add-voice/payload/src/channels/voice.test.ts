@@ -1142,6 +1142,31 @@ describe('voice adapter', () => {
     expect(h.inbound).toEqual([]);
   });
 
+  it("tells the agent, once, that an action came after the person's request had closed", async () => {
+    const h = await start();
+    const { ws, received } = await connect(h);
+    ws.send(hello());
+    ws.send(JSON.stringify({ type: 'message', session: 's', id: 'm1', text: 'sposta il dentista alle 10' }));
+    await until(() => h.inbound.length === 1);
+    const inReplyTo = h.inbound[0].id;
+    await h.adapter.deliver('voice:default', null, { kind: 'chat', content: { text: 'Controllo.' }, inReplyTo });
+    await until(() => received.some((m) => m.type === 'done')); // the request is closed
+    const late = {
+      kind: 'chat',
+      content: { text: '', voice_action: { name: 'set_timer', args: { seconds: 90 } } },
+      inReplyTo,
+    };
+    await h.adapter.deliver('voice:default', null, late);
+    await until(() => h.inbound.length === 2);
+    expect(h.inbound[1].text).toMatch(/^\[\[action_result a\d+ failed\]\]/);
+    expect(h.inbound[1].text).toContain('did not do it');
+    // The agent tries again: dropped, and not told a second time.
+    await h.adapter.deliver('voice:default', null, late);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(h.inbound).toHaveLength(2);
+    expect(received.filter((m) => m.type === 'action')).toEqual([]);
+  });
+
   it('drops an action while the phone is offline without handing the agent a result', async () => {
     const h = await start();
     await h.adapter.deliver('voice:default', null, {

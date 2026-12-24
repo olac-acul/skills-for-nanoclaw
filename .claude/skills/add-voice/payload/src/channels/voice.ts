@@ -200,6 +200,11 @@ interface Exchange {
 
 /** An identical text this soon after the previous one is a repeat of the runner, not something new to say. */
 const REPEAT_WINDOW_MS = 30_000;
+/** What the agent hears when its action came after the person's request had closed. */
+const REQUEST_CLOSED =
+  "the person's request was already closed when this action came (too long without a word to them, or the phone " +
+  'went offline): the phone did not do it. Do not try it again now; tell the person in one short message what was ' +
+  'not done, so they can ask again.';
 
 /** Map with a size cap: the oldest entries go first. */
 function remember<K, V>(map: Map<K, V>, key: K, value: V): void {
@@ -267,6 +272,8 @@ export function createVoiceAdapter(opts: VoiceAdapterOptions): VoiceAdapter {
   const actionExchange = new Map<string, string>();
   /** Action id of a `choose` -> the ask_user_question it shows, still waiting for its answer. */
   const questionActions = new Map<string, VoiceQuestion>();
+  /** Exchanges whose agent already heard that an action came too late (once each, see deliver). */
+  const droppedNotice = new Map<string, true>();
   const stored = loadPending(opts.pendingPath);
   const pendingNotify: string[] = stored.notify;
   /** Files the agent sent on its own while the app was offline, as they came: the frame is made on delivery. */
@@ -1054,7 +1061,18 @@ export function createVoiceAdapter(opts: VoiceAdapterOptions): VoiceAdapter {
             void wakePhone();
           }
         }
-        if (action) log.info('Voice action dropped: no live request of the person', { name: action.name });
+        if (action) {
+          log.info('Voice action dropped: no live request of the person', { name: action.name });
+          // The person's own request, already closed (more than the follow-up wait without a word, or the phone went
+          // offline): the agent was told the outcome would come, so it hears that it did not happen. Once per request,
+          // so an agent that tries again cannot loop. An action that belongs to no request of the person (a scheduled
+          // task) is refused by the tool itself.
+          if (ex && !droppedNotice.has(ex.id)) {
+            remember(droppedNotice, ex.id, true);
+            const actionId = `a${++actionCounter}`;
+            feedAgent(actionResultText(actionId, false, REQUEST_CLOSED), `voice-result-${actionId}`, ex.id);
+          }
+        }
         return id;
       }
 
