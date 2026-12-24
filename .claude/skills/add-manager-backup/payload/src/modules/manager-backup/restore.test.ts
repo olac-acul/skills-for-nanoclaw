@@ -225,6 +225,22 @@ describe('rollback', () => {
 });
 
 describe('safety checks', () => {
+  it('refuses to roll back while the host is listening on its CLI socket, and rolls back once it stopped', async () => {
+    const result = await restoreBundle({ host: target.host, bundleFile, key, mode: 'full' });
+    const socket = path.join(target.project, 'data', 'ncl.sock');
+    const server = net.createServer();
+    await new Promise<void>((resolve) => server.listen(socket, resolve));
+    try {
+      await expect(rollbackRestore(target.host, result.txn)).rejects.toMatchObject({ code: 'host_running' });
+      expect(fs.existsSync(socket)).toBe(true); // nothing was moved
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+    fs.rmSync(socket, { force: true });
+    await rollbackRestore(target.host, result.txn);
+    expect(fs.readFileSync(path.join(target.project, '.env'), 'utf8')).toContain('NANOCLAW_NAME=target');
+  });
+
   it('refuses to restore while the host is listening on its CLI socket', async () => {
     const socket = path.join(target.project, 'data', 'ncl.sock');
     const server = net.createServer();

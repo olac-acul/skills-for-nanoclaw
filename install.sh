@@ -38,6 +38,36 @@ ask() { local answer; read -r -p "   $1 " answer </dev/tty; printf '%s' "$answer
 ask_yes() { local a; a="$(ask "$1 [y/N]")"; [[ "$a" =~ ^[YySs] ]]; }
 ask_no() { local a; a="$(ask "$1 [Y/n]")"; [[ ! "$a" =~ ^[Nn] ]]; }
 
+# The passwordless sudo upstream's installer needs. GRANTED: this run wrote it; FINISHED: this run asked to take it away.
+GRANTED=0
+FINISHED=0
+grant_sudo() {
+  [[ -f "$SUDOERS" ]] && return 0
+  echo "$NC_USER ALL=(ALL) NOPASSWD:ALL" >"$SUDOERS.tmp" && chmod 440 "$SUDOERS.tmp" && visudo -cqf "$SUDOERS.tmp" \
+    && mv "$SUDOERS.tmp" "$SUDOERS"
+  GRANTED=1
+}
+take_away_sudo() {
+  FINISHED=1
+  [[ -f "$SUDOERS" ]] || return 0
+  if ask_no "Take away the passwordless sudo given to $NC_USER for the installation?"; then
+    rm -f "$SUDOERS"
+    note "removed. Updates later run as $NC_USER without sudo (update-install.mjs)."
+  else
+    note "kept ($SUDOERS): remove it when you no longer need it"
+  fi
+}
+# Stopped by an error or Ctrl-C: the sudo stays until a later run finishes, so say so.
+warn_sudo_left() {
+  local code=$?
+  if [[ "$code" -ne 0 && "$FINISHED" == 0 && -f "$SUDOERS" ]]; then
+    printf '\n   NOTE: %s still has passwordless sudo (%s), given for the installation.\n' "$NC_USER" "$SUDOERS" >&2
+    printf '   Run this installer again to go on (it asks to take it away at the end), or remove it now: rm %s\n' \
+      "$SUDOERS" >&2
+  fi
+}
+trap warn_sudo_left EXIT
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --user) NC_USER="${2:?--user needs a name}"; shift ;;
@@ -112,8 +142,7 @@ step_base() {
   getent group docker >/dev/null || groupadd --system docker
   usermod -aG docker "$NC_USER"
   # Upstream's installer installs Node and Docker with sudo. Taken away again at the end (step 'finish').
-  echo "$NC_USER ALL=(ALL) NOPASSWD:ALL" >"$SUDOERS.tmp" && chmod 440 "$SUDOERS.tmp" && visudo -cqf "$SUDOERS.tmp" \
-    && mv "$SUDOERS.tmp" "$SUDOERS"
+  grant_sudo
   loginctl enable-linger "$NC_USER"
   for _ in $(seq 1 20); do [[ -S "/run/user/$(id -u "$NC_USER")/bus" ]] && break; sleep 0.5; done
   mark base
@@ -380,14 +409,7 @@ step_extras() {
 
 step_finish() {
   say "9. Finishing"
-  if [[ -f "$SUDOERS" ]]; then
-    if ask_no "Take away the passwordless sudo given to $NC_USER for the installation?"; then
-      rm -f "$SUDOERS"
-      note "removed. Updates later run as $NC_USER without sudo (update-install.mjs)."
-    else
-      note "kept ($SUDOERS): remove it when you no longer need it"
-    fi
-  fi
+  take_away_sudo
   mark finish
   cat <<INFO
 
@@ -403,3 +425,5 @@ for step in base code upstream skills panel backups voice extras finish; do
   done_step "$step" && { note "step '$step' already done"; continue; }
   "step_$step"
 done
+# '--redo base' on a finished install gives the sudo again, and 'finish' is already done: ask here.
+if [[ "$GRANTED" == 1 && "$FINISHED" == 0 ]]; then take_away_sudo; fi

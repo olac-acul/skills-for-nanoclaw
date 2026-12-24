@@ -251,8 +251,13 @@ export interface WalkOptions {
    * directories too, which drops everything below them.
    */
   refuse?: (meta: TarEntryMeta) => string | null;
-  /** Told about every entry `refuse` left out. */
+  /** Told about every entry `refuse` left out, and about every name that is not valid UTF-8 (left out too). */
   onSkip?: (archivePath: string, reason: string) => void;
+  /**
+   * Given, an entry deleted between the listing of its folder and its reading (an agent at work) is left out and
+   * reported here. Not given (a cold backup), that stops the walk: nothing should change then.
+   */
+  onVanished?: (archivePath: string) => void;
   /**
    * Replace the content of a regular file, e.g. with a consistent snapshot of a
    * live SQLite database. Return null to archive the file as it is.
@@ -273,14 +278,41 @@ export async function* walkTree(options: WalkOptions): AsyncGenerator<PackItem> 
   const seen = new Map<string, string>(); // "dev:ino" -> archive path of the first occurrence
   const base = options.prefix.replace(/\/+$/, '');
 
+  const vanished = (error: unknown, archivePath: string): boolean => {
+    if (!options.onVanished || (error as NodeJS.ErrnoException)?.code !== 'ENOENT') return false;
+    options.onVanished(archivePath);
+    return true;
+  };
+
   async function* visit(dir: string, relative: string): AsyncGenerator<PackItem> {
-    const names = (await fs.promises.readdir(dir)).sort();
+    let listed: Buffer[];
+    try {
+      listed = await fs.promises.readdir(dir, { encoding: 'buffer' });
+    } catch (error) {
+      if (relative && vanished(error, `${base}/${relative}`)) return;
+      throw error;
+    }
+    // A name that is not UTF-8 (an archive unpacked by an agent) cannot be read back by that name, nor stored in the
+    // archive as it is: it is left out and reported, so it cannot make every backup fail while it is there.
+    const names: string[] = [];
+    for (const raw of listed) {
+      const name = raw.toString('utf8');
+      if (Buffer.from(name, 'utf8').equals(raw)) names.push(name);
+      else options.onSkip?.(`${base}/${relative ? `${relative}/` : ''}${name}`, 'its name is not valid UTF-8');
+    }
+    names.sort();
     for (const name of names) {
       const full = path.join(dir, name);
       const rel = relative ? `${relative}/${name}` : name;
-      const stat = await fs.promises.lstat(full);
-      if (options.include && !options.include(rel, stat)) continue;
       const archivePath = `${base}/${rel}`;
+      let stat: fs.Stats;
+      try {
+        stat = await fs.promises.lstat(full);
+      } catch (error) {
+        if (vanished(error, archivePath)) continue;
+        throw error;
+      }
+      if (options.include && !options.include(rel, stat)) continue;
       const common = { mode: stat.mode & 0o7777, uid: stat.uid, gid: stat.gid, mtime: Math.floor(stat.mtimeMs / 1000) };
       const refused = (meta: TarEntryMeta): boolean => {
         const reason = options.refuse?.(meta) ?? null;
@@ -288,13 +320,14 @@ export async function* walkTree(options: WalkOptions): AsyncGenerator<PackItem> 
         return reason !== null;
       };
       if (stat.isSymbolicLink()) {
-        const meta: TarEntryMeta = {
-          ...common,
-          path: archivePath,
-          type: 'symlink',
-          size: 0,
-          linkpath: await fs.promises.readlink(full),
-        };
+        let linkpath: string;
+        try {
+          linkpath = await fs.promises.readlink(full);
+        } catch (error) {
+          if (vanished(error, archivePath)) continue;
+          throw error;
+        }
+        const meta: TarEntryMeta = { ...common, path: archivePath, type: 'symlink', size: 0, linkpath };
         if (!refused(meta)) yield { meta };
       } else if (stat.isDirectory()) {
         const meta: TarEntryMeta = { ...common, path: archivePath, type: 'dir', size: 0 };

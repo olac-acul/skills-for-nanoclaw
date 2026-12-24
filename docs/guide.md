@@ -693,11 +693,12 @@ Facts to know:
 - Agent groups whose container image was customised are listed; rebuild them with
   `ncl groups restart --id <group> --rebuild`.
 
-Start NanoClaw and check that it works. Then either keep the result or undo it:
+Start NanoClaw and check that it works. Then either keep the result, or stop NanoClaw again and undo it
+(a rollback refuses to run while the host or an agent container is running):
 
 ```bash
-pnpm exec tsx scripts/manager-backup.ts commit <transaction>     # delete the rollback copy
-pnpm exec tsx scripts/manager-backup.ts rollback <transaction>   # put everything back
+pnpm exec tsx scripts/manager-backup.ts commit <transaction>     # keep it: delete the rollback copy
+pnpm exec tsx scripts/manager-backup.ts rollback <transaction>   # with NanoClaw stopped: put everything back
 ```
 
 The transaction id is printed by `restore`. If the restore fails part way, it rolls itself back. After

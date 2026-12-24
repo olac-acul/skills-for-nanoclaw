@@ -369,6 +369,11 @@ export async function createBundle(options: CreateBundleOptions): Promise<Bundle
         substitute: sub,
         refuse: restorePolicyProblem,
         onSkip: (archivePath, reason) => skipped.push(`${archivePath} (${reason})`),
+        // An agent at work deletes files: one gone between listing and reading is left out, as a best-effort change.
+        onVanished:
+          (options.consistency ?? 'best-effort') !== 'cold'
+            ? (archivePath) => options.onChanged?.(archivePath, 'vanished')
+            : undefined,
       }))
         items.push(item);
     }

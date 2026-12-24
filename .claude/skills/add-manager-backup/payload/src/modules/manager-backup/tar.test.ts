@@ -410,6 +410,53 @@ describe('walkTree with a refusal rule', () => {
   });
 });
 
+describe('walkTree while an agent deletes files', () => {
+  function tree(): string {
+    const root = path.join(tmp, 'live');
+    fs.mkdirSync(path.join(root, 'c', 'deep'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'a'), 'a');
+    fs.writeFileSync(path.join(root, 'b'), 'b');
+    fs.writeFileSync(path.join(root, 'c', 'deep', 'f'), 'f');
+    return root;
+  }
+  // When 'a' is seen, 'b' (already listed) is deleted; when 'c' is seen, the folder goes before it is listed.
+  const deleting = (root: string) => (rel: string) => {
+    if (rel === 'a') fs.rmSync(path.join(root, 'b'));
+    if (rel === 'c') fs.rmSync(path.join(root, 'c'), { recursive: true });
+    return true;
+  };
+
+  it('leaves out and reports what vanished, when told to', async () => {
+    const root = tree();
+    const gone: string[] = [];
+    const paths: string[] = [];
+    for await (const item of walkTree({ root, prefix: 's', include: deleting(root), onVanished: (p) => gone.push(p) }))
+      paths.push(item.meta.path);
+    expect(paths).toEqual(['s', 's/a', 's/c']);
+    expect(gone).toEqual(['s/b', 's/c']);
+  });
+
+  it('stops without onVanished, as a cold backup must', async () => {
+    const root = tree();
+    await expect(collect(packEntries(walkTree({ root, prefix: 's', include: deleting(root) })))).rejects.toThrow(
+      /ENOENT/,
+    );
+  });
+
+  it('leaves out a name that is not valid UTF-8 and reports it', async () => {
+    const root = path.join(tmp, 'names');
+    fs.mkdirSync(root);
+    fs.writeFileSync(path.join(root, 'ok.txt'), 'x');
+    fs.writeFileSync(Buffer.concat([Buffer.from(`${root}/caf`), Buffer.from([0xe9]), Buffer.from('.txt')]), 'y');
+    const skipped: string[] = [];
+    const paths: string[] = [];
+    for await (const item of walkTree({ root, prefix: 's', onSkip: (p, reason) => skipped.push(`${p}: ${reason}`) }))
+      paths.push(item.meta.path);
+    expect(paths).toEqual(['s', 's/ok.txt']);
+    expect(skipped).toEqual(['s/caf\uFFFD.txt: its name is not valid UTF-8']);
+  });
+});
+
 describe('files that change while a best-effort backup reads them', () => {
   const item = (name: string, size: number): PackItem => ({
     meta: meta({ path: `state/${name}`, size }),

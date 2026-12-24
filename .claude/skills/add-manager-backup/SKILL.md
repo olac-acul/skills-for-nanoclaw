@@ -141,11 +141,12 @@ mounted `data/` keeps its identity), and keeps the displaced state for rollback.
 - This install's own upgrade marker is kept, so the startup check does not trip. So are its own gateway and panel settings in `.env` (`ONECLI_*`, `NANOCLAW_GATEWAY_PROVIDER`, `PANEL_*`, `no_proxy`): they describe this machine, not the data, and restoring a backup from another machine must not point the install at a gateway that is not there.
 - `--rehearsal` restores a copy that cannot act as the original: it keeps only a short allowlist of `.env` settings (no tokens or secrets), restores no channel stores or identity files, and pauses pending tasks and chats. Use it to test a backup on a second machine while the original is running.
 
-After starting the service and checking it works:
+Start the service and check that it works. Then keep the result, or stop the service again and undo it (a rollback
+refuses to run while the host or an agent container is running):
 
 ```bash
-pnpm exec tsx scripts/manager-backup.ts commit <transaction>     # discard the rollback copy
-pnpm exec tsx scripts/manager-backup.ts rollback <transaction>   # or put everything back
+pnpm exec tsx scripts/manager-backup.ts commit <transaction>     # keep it: discard the rollback copy
+pnpm exec tsx scripts/manager-backup.ts rollback <transaction>   # with the service stopped: put everything back
 ```
 
 Restoring replaces everything newer than the backup (messages, memory, tasks).

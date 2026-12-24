@@ -348,6 +348,8 @@ function h(tag, attrs) {
   return el;
 }
 function guide(anchor, label) { return h('a', { class: 'help', href: '/guide#' + anchor }, label); }
+// In a dialog that shows a secret once: the guide opens in another tab, so reading it does not lose the secret.
+function guideTab(anchor, label) { return h('a', { class: 'help', href: '/guide#' + anchor, target: '_blank', rel: 'noopener' }, label); }
 function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
 function show(node) { clear(main); main.appendChild(node); }
 function message(kind, text) { return h('div', { class: 'notice ' + kind, role: kind === 'error' ? 'alert' : 'status' }, text); }
@@ -375,11 +377,18 @@ function api(method, path, body) {
 /** A table cell that shows its column name beside the value when the table is laid out as a card (phones). */
 function cell(label, value) { return h('td', { class: 'stack-cell', 'data-label': label }, value); }
 
-function dialog(build) {
+// secret: a dialog that shows something only once (a key, a token). It closes only by its own button once
+// secret.done() is true: Esc is ignored, and a dialog the browser closes anyway is opened again. The focus starts on
+// secret.focus (the "I have stored it" box), not on a link that Enter would follow.
+function dialog(build, secret) {
   var d = document.getElementById('dialog'); clear(d);
   var close = function () { if (d.open) d.close(); };
+  d.oncancel = secret ? function (e) { e.preventDefault(); } : null;
+  var focusSecret = function () { if (secret && secret.focus) secret.focus.focus(); };
+  d.onclose = secret ? function () { if (!secret.done()) { d.showModal(); focusSecret(); } } : null;
   d.appendChild(build(close));
   if (!d.open) d.showModal();
+  focusSecret();
   return close;
 }
 
@@ -720,8 +729,8 @@ function viewBackups() {
     var saved = h('input', { type: 'checkbox' }); var done = h('button', { class: 'primary', type: 'button', disabled: true }, T.close);
     dialog(function (close) {
       saved.onchange = function () { done.disabled = !saved.checked; }; done.onclick = close;
-      return h('div', {}, h('h1', {}, T.backups.keyTitle), h('p', {}, T.backups.keyBody), h('code', { class: 'key' }, key), backup && backup.consistency === 'best-effort' ? h('div', { class: 'notice' }, T.backups.bestEffort, ' ', guide('consistency-levels', T.backups.consistencyHelp)) : null, h('p', {}, guide('the-backup-key', T.backups.keyHelp)), h('label', { class: 'row' }, saved, T.backups.keySaved), h('div', { class: 'row' }, done));
-    });
+      return h('div', {}, h('h1', {}, T.backups.keyTitle), h('p', {}, T.backups.keyBody), h('code', { class: 'key' }, key), backup && backup.consistency === 'best-effort' ? h('div', { class: 'notice' }, T.backups.bestEffort, ' ', guideTab('consistency-levels', T.backups.consistencyHelp)) : null, h('p', {}, guideTab('the-backup-key', T.backups.keyHelp)), h('label', { class: 'row' }, saved, T.backups.keySaved), h('div', { class: 'row' }, done));
+    }, { focus: saved, done: function () { return saved.checked; } });
   }
   function load() {
     api('GET', '/backups').then(function (r) {
@@ -759,7 +768,7 @@ function viewPhone() {
     dialog(function (close) {
       saved.onchange = function () { done.disabled = !saved.checked; }; done.onclick = function () { close(); load(); };
       return h('div', {}, h('h1', {}, T.phone.tokenTitle), h('p', {}, T.phone.tokenBody), h('code', { class: 'key' }, token), h('label', { class: 'row' }, saved, T.phone.tokenSaved), h('div', { class: 'row' }, done));
-    });
+    }, { focus: saved, done: function () { return saved.checked; } });
   }
   // A QR code drawn on a canvas from rows of 0 and 1: nothing is built from markup. White with a quiet border, so any camera reads it.
   function drawQr(canvas, m) {

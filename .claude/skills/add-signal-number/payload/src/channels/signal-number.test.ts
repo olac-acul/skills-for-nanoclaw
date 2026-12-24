@@ -13,9 +13,11 @@ vi.mock('../log.js', () => ({
   },
 }));
 
-vi.mock('node:child_process', () => ({
+vi.mock('node:child_process', async (importOriginal) => ({
   spawn: vi.fn(),
   execFileSync: vi.fn(),
+  // The real one: the voice-note test runs fake ffmpeg and whisper scripts.
+  execFile: (await importOriginal<typeof import('node:child_process')>()).execFile,
 }));
 
 // --- TCP socket mock ---
@@ -388,6 +390,61 @@ describe('SignalAdapter', () => {
       expect(cfg.onInbound).not.toHaveBeenCalled();
 
       await adapter.teardown();
+    });
+
+    it('transcribes a voice note with ffmpeg and whisper run without a shell, and refuses an id that is a path', async () => {
+      const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'signal-bin-'));
+      const argsLog = path.join(bin, 'args.log');
+      // ffmpeg writes the .wav it is given last; whisper prints a line, and both log the arguments they got.
+      fs.writeFileSync(
+        path.join(bin, 'ffmpeg'),
+        `#!/bin/sh\nprintf '%s\\n' "$@" >> '${argsLog}'\nfor last; do :; done\n: > "$last"\n`,
+        { mode: 0o755 },
+      );
+      fs.writeFileSync(
+        path.join(bin, 'whisper'),
+        `#!/bin/sh\nprintf '%s\\n' "$@" >> '${argsLog}'\necho '[00:00] ciao dal vocale'\n`,
+        {
+          mode: 0o755,
+        },
+      );
+      const saved = { PATH: process.env.PATH, WHISPER_BIN: process.env.WHISPER_BIN };
+      process.env.PATH = `${bin}:${process.env.PATH}`;
+      process.env.WHISPER_BIN = path.join(bin, 'whisper');
+      // A folder with a space and a quote in its name: it must reach ffmpeg as one argument, untouched by any shell.
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "signal data 'x' "));
+      fs.mkdirSync(path.join(dir, 'attachments'));
+      fs.writeFileSync(path.join(dir, 'attachments', 'voice-1.aac'), 'aac');
+      const adapter = createAdapter({ signalDataDir: dir });
+      const cfg = createMockSetup();
+      try {
+        await adapter.setup(cfg);
+        pushEvent({
+          sourceNumber: '+15555550123',
+          dataMessage: { timestamp: 1700000000000, attachments: [{ id: 'voice-1.aac', contentType: 'audio/aac' }] },
+        });
+        await vi.waitFor(() => expect(cfg.onInbound).toHaveBeenCalledTimes(1));
+        expect((vi.mocked(cfg.onInbound).mock.calls[0][2] as any).content.text).toBe('[Voice: ciao dal vocale]');
+        // The path reached ffmpeg as one argument.
+        expect(fs.readFileSync(argsLog, 'utf8').split('\n')).toContain(path.join(dir, 'attachments', 'voice-1.aac'));
+
+        pushEvent({
+          sourceNumber: '+15555550123',
+          dataMessage: {
+            timestamp: 1700000000001,
+            attachments: [{ id: '../x$(touch pwned)', contentType: 'audio/aac' }],
+          },
+        });
+        await vi.waitFor(() => expect(cfg.onInbound).toHaveBeenCalledTimes(2));
+        expect((vi.mocked(cfg.onInbound).mock.calls[1][2] as any).content.text).toBe(
+          '[Voice Message - file not found]',
+        );
+      } finally {
+        process.env.PATH = saved.PATH;
+        if (saved.WHISPER_BIN === undefined) delete process.env.WHISPER_BIN;
+        else process.env.WHISPER_BIN = saved.WHISPER_BIN;
+        await adapter.teardown();
+      }
     });
 
     it('passes pictures and PDFs on with their bytes, never a path, and removes the files', async () => {

@@ -308,12 +308,19 @@ describe('request protections', () => {
   it('opens the guide in the same tab and keeps the current page in the address', async () => {
     const script = await (await fetch(base + '/app.js')).text();
     const html = await (await fetch(base + '/')).text();
-    // Guide links stay in the tab; only the external ChatGPT sign-in page opens elsewhere.
+    // Guide links stay in the tab. Elsewhere open only the external ChatGPT sign-in page and the guide links of the
+    // dialog that shows a backup key once (guideTab), so reading the guide does not lose the key.
     const guideLink = /function guide\(anchor, label\) \{[^\n]*\}/.exec(script)?.[0] ?? '';
     expect(guideLink).toContain('/guide#');
     expect(guideLink).not.toContain('_blank');
     expect(html).not.toContain('_blank');
-    expect(script.match(/_blank/g)).toHaveLength(1);
+    expect(script.match(/_blank/g)).toHaveLength(2);
+    expect(script).toMatch(/function guideTab\(anchor, label\) \{[^\n]*_blank/);
+    const keyDialog = script.slice(
+      script.indexOf('function showKey('),
+      script.indexOf('function load()', script.indexOf('function showKey(')),
+    );
+    expect(script.match(/guideTab\(/g)?.length).toBe((keyDialog.match(/guideTab\(/g)?.length ?? 0) + 1); // + the definition
     expect(script).toContain('location.hash');
     expect(script).toContain("addEventListener('hashchange'");
   });

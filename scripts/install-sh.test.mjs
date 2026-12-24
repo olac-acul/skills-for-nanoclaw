@@ -46,6 +46,50 @@ test("install.sh's set_env replaces or appends one key, keeps the other lines an
   }
 });
 
+/** Runs the sudo helpers of install.sh against a temporary sudoers file, answering the one question with [answer]. */
+function sudoHelpers(body, answer = '') {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'install-sudo-'));
+  const helpers = installSh.slice(installSh.indexOf('# The passwordless sudo'), installSh.indexOf('trap warn_sudo_left EXIT'));
+  const script = [
+    'set -euo pipefail',
+    `SUDOERS='${dir}/sudoers'; NC_USER=nanoclaw`,
+    'note() { printf "%s\\n" "$*"; }',
+    `ask_no() { [[ ! '${answer}' =~ ^[Nn] ]]; }`,
+    'visudo() { return 0; }',
+    helpers,
+    'trap warn_sudo_left EXIT',
+    body,
+  ].join('\n');
+  const result = spawnSync('bash', ['-c', script], { encoding: 'utf8' });
+  const left = fs.existsSync(path.join(dir, 'sudoers'));
+  fs.rmSync(dir, { recursive: true, force: true });
+  return { ...result, left };
+}
+
+test('install.sh says the sudo is still there when it stops before the end', () => {
+  const stopped = sudoHelpers('grant_sudo; exit 1');
+  assert.equal(stopped.status, 1);
+  assert.equal(stopped.left, true);
+  assert.match(stopped.stderr, /still has passwordless sudo .*\n.*rm .*sudoers/);
+  const finished = sudoHelpers('grant_sudo; take_away_sudo');
+  assert.equal(finished.status, 0);
+  assert.equal(finished.left, false);
+  assert.equal(finished.stderr, '');
+});
+
+test('install.sh asks to take the sudo away after a --redo that gave it again, and keeps it when told to', () => {
+  const steps = shellFunction('step_finish');
+  assert.match(steps, /take_away_sudo/);
+  assert.match(installSh, /\nif \[\[ "\$GRANTED" == 1 && "\$FINISHED" == 0 \]\]; then take_away_sudo; fi\n/);
+  assert.match(shellFunction('step_base'), /^\s+grant_sudo$/m);
+  assert.doesNotMatch(installSh.replace(/grant_sudo\(\) \{[\s\S]*?\n\}\n/, ''), /NOPASSWD/);
+  // Kept on purpose: the answer is respected and nothing is said at the exit.
+  const kept = sudoHelpers('grant_sudo; take_away_sudo', 'n');
+  assert.equal(kept.left, true);
+  assert.match(kept.stdout, /kept/);
+  assert.equal(kept.stderr, '');
+});
+
 test('set_env makes a missing .env private from the start', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'set-env-'));
   try {

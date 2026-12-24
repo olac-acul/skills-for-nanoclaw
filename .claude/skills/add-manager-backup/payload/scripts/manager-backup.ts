@@ -332,7 +332,7 @@ async function main(): Promise<void> {
     if (!result.upgradeMarkerPreserved)
       console.log('This install had no upgrade marker; run: pnpm exec tsx scripts/upgrade-state.ts set');
     console.log(
-      `Start the service and check it. Then run "commit ${printable(result.txn)}" to discard the rollback copy, or "rollback ${printable(result.txn)}" to undo.`,
+      `Start the service and check it. Then run "commit ${printable(result.txn)}" to keep it, or stop the service again and run "rollback ${printable(result.txn)}" to undo.`,
     );
     return;
   }

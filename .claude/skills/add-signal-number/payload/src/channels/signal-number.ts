@@ -7,11 +7,12 @@
  *
  * Ported from v1 — see v1 source for commit history.
  */
-import { execFileSync, execSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createConnection, type Socket } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { promisify } from 'node:util';
 
 import type { ChannelAdapter, ChannelDefaults, ChannelSetup, InboundMessage, OutboundMessage } from './adapter.js';
 import { registerChannelAdapter } from './channel-registry.js';
@@ -380,17 +381,27 @@ export function computeSignalIsMention(
  *
  * Signal voice notes are AAC/ADTS; whisper-cpp wants WAV. ffmpeg is invoked
  * if available to convert; if ffmpeg is missing the local path is skipped.
+ *
+ * Both run as child processes without a shell, with their arguments as a list, and asynchronously: a long voice note
+ * must not stop the host (the panel, the other channels) while it is converted and transcribed.
  */
+const run = promisify(execFile);
+const FFMPEG_TIMEOUT_MS = 60_000;
+const WHISPER_TIMEOUT_MS = 180_000;
+
 async function transcribeAudioOptional(filePath: string): Promise<string | null> {
   const whisperBin = process.env.WHISPER_BIN;
   if (whisperBin) {
     try {
       const wavPath = `${filePath}.wav`;
-      execSync(`ffmpeg -y -loglevel error -i "${filePath}" -ar 16000 -ac 1 "${wavPath}"`, { stdio: 'ignore' });
+      await run('ffmpeg', ['-y', '-loglevel', 'error', '-i', filePath, '-ar', '16000', '-ac', '1', wavPath], {
+        timeout: FFMPEG_TIMEOUT_MS,
+      });
       const model = process.env.WHISPER_MODEL || `${homedir()}/.local/share/whisper/models/ggml-base.en.bin`;
-      const out = execSync(`"${whisperBin}" -m "${model}" -f "${wavPath}" -nt -otxt -of "${wavPath}"`, {
+      const { stdout: out } = await run(whisperBin, ['-m', model, '-f', wavPath, '-nt', '-otxt', '-of', wavPath], {
         encoding: 'utf-8',
-        stdio: ['ignore', 'pipe', 'ignore'],
+        timeout: WHISPER_TIMEOUT_MS,
+        maxBuffer: 4 * 1024 * 1024,
       });
       try {
         unlinkSync(wavPath);
@@ -786,8 +797,9 @@ export function createSignalAdapter(config: {
     // is configured; otherwise fall back to the original placeholder so
     // operators who don't want transcription get the same UX as before.
     if (hasVoice && audioAttachment?.id) {
-      const attachmentPath = join(config.signalDataDir, 'attachments', audioAttachment.id);
-      if (existsSync(attachmentPath)) {
+      // The id comes from signal-cli: through the same check as every other attachment, a plain name and never a path.
+      const attachmentPath = attachmentFile(config.signalDataDir, audioAttachment.id);
+      if (attachmentPath && existsSync(attachmentPath)) {
         log.info('Signal: voice attachment received', { isGroup });
         const transcript = await transcribeAudioOptional(attachmentPath);
         if (transcript) {

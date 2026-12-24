@@ -56,6 +56,19 @@ describe('the served browser script', () => {
     expect(APP_JS).toContain("api('DELETE', '/phone/pairing'");
   });
 
+  it('keeps a key or token shown once open until it is marked as stored: no Esc, focus on the box, guide in a new tab', () => {
+    expect(APP_JS).toContain('d.oncancel = secret ? function (e) { e.preventDefault(); } : null;');
+    expect(APP_JS).toContain(
+      'd.onclose = secret ? function () { if (!secret.done()) { d.showModal(); focusSecret(); } } : null;',
+    );
+    expect(APP_JS.match(/\{ focus: saved, done: function \(\) \{ return saved\.checked; \} \}/g)?.length).toBe(2);
+    const keyDialog = APP_JS.slice(
+      APP_JS.indexOf('function showKey('),
+      APP_JS.indexOf('function load()', APP_JS.indexOf('function showKey(')),
+    );
+    expect(keyDialog).not.toMatch(/\bguide\(/);
+  });
+
   it('draws the pairing QR code on a canvas from rows of 0 and 1, never from markup', () => {
     expect(APP_JS).toContain("getContext('2d')");
     expect(APP_JS).toContain('fillRect');

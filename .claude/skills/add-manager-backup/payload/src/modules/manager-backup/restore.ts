@@ -825,7 +825,27 @@ function isJson(file: string): boolean {
 /** Put the install back the way it was before `restoreBundle` ran. */
 export async function rollbackRestore(host: BackupHost, txn: string): Promise<void> {
   transactionDir(host, txn); // refuse a malformed id before taking the lock
-  return withLock(host, async () => rollbackLocked(host, txn));
+  return withLock(host, async () => {
+    // A rollback moves data/, groups/ and store/ aside: under a running host it would take its open database and
+    // socket away, and the host would go on writing into files no longer on disk.
+    await refuseWhileRunning(host, 'rolling back');
+    rollbackLocked(host, txn);
+  });
+}
+
+/** Refuses while the host listens on its socket or an agent container of this install runs. */
+async function refuseWhileRunning(host: BackupHost, doing: string): Promise<void> {
+  if (await hostIsRunning(host)) {
+    throw new RestoreError('host_running', `the NanoClaw host is running; stop the service before ${doing}`);
+  }
+  const containers = host.runningAgentContainers?.();
+  if (containers) {
+    throw new RestoreError(
+      'agents_running',
+      `${containers} agent container(s) of this install are still running; stop them before ${doing} ` +
+        `(docker stop $(docker ps -q --filter label=nanoclaw-install=${host.installSlug()}))`,
+    );
+  }
 }
 
 /**
