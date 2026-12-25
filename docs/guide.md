@@ -1,25 +1,32 @@
 # Manager guide
 
-How to install, run and look after a NanoClaw install with the **manager** skills: the web panel
-(`add-manager-panel`) and encrypted backups (`add-manager-backup`).
+How to install, run and look after a NanoClaw install with the skills of this repository: the web panel
+(`add-manager-panel`), encrypted backups (`add-manager-backup`), the voice channel for the NanoVoice app
+(`add-voice`) and the smaller ones that go with them.
 
 This guide is also served by the panel itself at `/guide`, and the panel links to the sections
 below wherever something can only be done from a terminal.
 
 > **Unofficial.** These skills are not part of NanoClaw and are not affiliated with its authors.
-> They attach to upstream NanoClaw through its own extension points and change one line of its
-> source (`src/modules/index.ts`).
+> They attach to upstream NanoClaw through its own extension points. The panel and the backups change one line of
+> its source (`src/modules/index.ts`); the voice channel, the assistant prompt and the OpenCode skills make small
+> anchored edits to a few core files, listed in each skill's `SKILL.md`, that stop and change nothing if upstream
+> moves that code.
 
 ## What you get
 
 | | |
 | --- | --- |
-| **Web panel** | Overview, agents (restart), one OpenAI-compatible model endpoint for every agent, backups. Password login, English interface. |
-| **Backups** | Encrypted single-file backups of the whole install, verification, restore with rollback, a rehearsal mode for testing a backup on another machine. |
-| **Terminal tools** | `scripts/manager-backup.ts` and `scripts/manager-panel.ts`, for everything the panel deliberately does not do. |
+| **Web panel** | Overview, agents (restart), the model provider for every agent (an OpenAI-compatible endpoint, ChatGPT or Claude) and its credentials, the phone app, backups. Password login, English interface. |
+| **Backups** | Encrypted single-file backups of the whole install, verification, restore with rollback, a rehearsal mode for testing a backup on another machine, weekly scheduled backups. |
+| **Phone app** | The voice channel the NanoVoice Android app talks to (see [The phone app](#the-phone-app)). |
+| **For OpenCode agents** | A short assistant prompt in place of OpenCode's coding prompt, OpenCode's plugin preinstalled in the agent image, and a new session when the stored one has grown too large. |
+| **Terminal tools** | `scripts/manager-backup.ts`, `scripts/manager-panel.ts` and `scripts/voice-setup.ts`, for everything the panel deliberately does not do. |
 
 What the panel does **not** do, on purpose: restore a backup, change passwords without a terminal,
-store API keys, install channels, update NanoClaw. Those are in [Terminal-only tasks](#terminal-only-tasks).
+store a key for an OpenAI-compatible endpoint, install channels, update NanoClaw. Those are in
+[Terminal-only tasks](#terminal-only-tasks). What has been tested, and the known limits, are listed in the project's
+[status page](https://github.com/olac-acul/skills-for-nanoclaw/blob/main/docs/STATUS.md).
 
 ## How it fits together
 
@@ -63,8 +70,9 @@ It goes through these steps, asking on the way:
 3. **NanoClaw's own installer** (`nanoclaw.sh`): Node, Docker, the model provider, the credential gateway, the time
    zone, the assistant and the first channel. For an OpenAI-compatible server choose OpenCode, then *Local or
    self-hosted*; for the gateway choose OneCLI. Tokens and keys go only into its prompts.
-4. **These skills:** backups and the panel always, the voice channel if you use the NanoVoice app. They are
-   applied with NanoClaw's own skill engine (`scripts/install-skills.mjs`), which builds and runs their tests.
+4. **These skills:** backups, the panel, the assistant prompt and the two OpenCode skills always, the voice channel
+   if you use the NanoVoice app (the Signal skill is added later, by hand). They are applied with NanoClaw's own skill
+   engine (`scripts/install-skills.mjs`), which builds and runs their tests.
 5. **The panel:** where it listens (only this machine, one of the machine's addresses, for example a VPN one, or
    every address), then the one-time setup code for the administrator.
 6. **Weekly backups:** day, time and how many to keep; the backup key is shown once, to store in a password
@@ -92,9 +100,8 @@ same command again: it goes on from there. `--redo STEP` runs one step again (`b
   with upstream's own skills. The panel only writes the settings those read.
 - Node 22 or later and pnpm, as NanoClaw itself needs.
 
-What was actually tested: Debian 13 in an LXC container, Docker 29, Node 22.23, pnpm 10, Bun 1.4.0,
-NanoClaw `main` at the time of writing, OneCLI 1.41.0 (the nightly check uses Bun 1.3.13), applying the skills with upstream's own skill
-engine. Anything else is expected to work but was not tried.
+What was tested, and on which versions: [the project's status page](https://github.com/olac-acul/skills-for-nanoclaw/blob/main/docs/STATUS.md#tested). Anything else is expected to
+work but was not tried.
 
 ### Applying the skills
 
@@ -106,17 +113,19 @@ git clone https://github.com/olac-acul/skills-for-nanoclaw.git
 node skills-for-nanoclaw/scripts/install-skills.mjs --install ~/nanoclaw
 ```
 
-By default it applies all four skills, in order: `add-manager-backup`, `add-manager-panel`, `add-voice` and
-`add-assistant-prompt`; `--skills add-manager-backup,add-manager-panel` limits it (the panel needs the backup skill).
-It uses NanoClaw's own skill engine: each skill checks its prerequisites, copies its files, builds, typechecks and
+On an install that has none of them yet it applies the six default skills, in order: `add-manager-backup`,
+`add-manager-panel`, `add-voice`, `add-assistant-prompt`, `add-opencode-preinstall` and `add-opencode-rotate`. On an
+install that already has some, it refreshes exactly those, and names the others it could add. `--skills` chooses:
+`--skills add-manager-backup,add-manager-panel` for those two only (the panel needs the backup skill),
+`--skills add-signal-number` to add the optional Signal skill. It uses NanoClaw's own skill engine: each skill checks its prerequisites, copies its files, builds, typechecks and
 runs its tests. The panel skill also appends one line, `import './manager-panel/index.js';`, to
 `src/modules/index.ts`. Then it commits the result as one local commit, writes NanoClaw's upgrade record for that
 commit (see the next section) and restarts the service (`--no-restart` to skip). Running it again is safe, and it is
 also how a newer version of the skills reaches an install whose NanoClaw has not changed.
 
-In Claude Code you can apply a skill by hand instead: copy its folder into the install's `.claude/skills/` and run
-`/add-manager-backup`, then `/add-manager-panel` (and `/add-voice`, `/add-assistant-prompt`). Then commit and write
-the upgrade record yourself, as the next section says.
+In Claude Code you can apply a skill by hand instead (a way not tried end to end): copy its folder into the install's
+`.claude/skills/` and run `/add-manager-backup`, then `/add-manager-panel` (and so on for the others). Then commit and
+write the upgrade record yourself, as the next section says.
 
 To try them on a throw-away clean checkout instead (this is how they are tested), with the same engine:
 
@@ -245,12 +254,13 @@ total. Wrong passwords are counted **per address** (a whole `/64` for IPv6): fiv
 failure from that address doubles a lock (one minute, two, four, up to an hour), so one device on the
 network cannot lock the administrator out from another. A high overall ceiling (50 failures in an hour,
 kept across restarts) still stops a flood from many addresses; a valid session can always confirm its
-password, even then. Sensitive actions (applying a model, creating, downloading or deleting a
-backup) ask for the password again if you have not typed it in the last five minutes.
+password, even then. Sensitive actions ask for the password again if you have not typed it in the last five minutes
+(signing in counts): applying a model; saving, removing or signing in a provider credential; making a phone token or
+a pairing QR code; turning the voice channel on or off; creating, downloading or deleting a backup.
 
 ### Using it on a phone
 
-The panel adapts to a small screen: the four pages are a tab bar at the bottom, within reach of a thumb;
+The panel adapts to a small screen: the five pages are a tab bar at the bottom, within reach of a thumb;
 tables become one card per agent or backup; fields and buttons are large enough to tap; dialogs open from
 the bottom edge. It follows the phone's light or dark setting.
 
@@ -424,9 +434,10 @@ containers reach the address through the credential gateway like any other endpo
 from one machine and a real agent request from its container both reached an Ollama on another machine
 this way.
 
-**Speed.** An agent's first request carries about 2,000 tokens of instructions. On a CPU-only machine a
-3-billion-parameter model reads them at roughly 40 tokens a second, so even a small model needs a minute
-or more before it starts to answer, and more again to write the reply. A GPU, or a hosted endpoint, is
+**Speed.** An agent's first request carries its instructions and tools, 25k to 40k tokens (see
+[Long conversations](#long-conversations)). On a CPU-only machine a 3-billion-parameter model read its input at
+roughly 40 tokens a second in a test, so even a small model needs minutes before it starts to answer, and more again
+to write the reply. A GPU, or a hosted endpoint, is
 the practical choice for day-to-day use. The first **Check endpoint** can also be slow, because the model
 is loaded into memory by that first request; for a model on this machine the panel waits up to two
 minutes for it.
@@ -755,8 +766,11 @@ Everything that changes the install's structure is done from a terminal, once:
 pnpm exec tsx scripts/voice-setup.ts enable --bind <address the phone reaches>
 bash setup/lib/restart.sh                      # restart NanoClaw
 pnpm exec tsx scripts/voice-setup.ts wire
-pnpm exec tsx scripts/voice-setup.ts pair      # prints the address and token for the app
 ```
+
+Then pair the phone: on the panel's [Phone page](#the-phone-page), **Pair the app with a QR code**, and in the app's
+settings, *Collegamento*, *Scansiona il QR del pannello*. Without the panel, `pnpm exec tsx scripts/voice-setup.ts pair`
+prints the address and the token to type into the app's advanced connection details.
 
 The skill's own documentation explains the choices: which agent answers (one you already have, which shares its memory
 and tools with the app, or a separate one for the app alone) and which address to listen on (a VPN or private
@@ -772,7 +786,7 @@ network the phone reaches, never every address of a machine that faces the inter
 - **Answers from agent** is the agent the channel is wired to. It says so when there is none yet.
 - **Wake-up push** says whether the app has registered a place where the server can wake it when it is off.
 - **Pair the app with a QR code** (after you confirm your password) shows a code that the NanoVoice app scans from
-  Settings, NanoClaw server: it fills in the address and token for you. The code is **not the token**: it is a
+  its settings (*Collegamento*, *Scansiona il QR del pannello*): it fills in the address and token for you. The code is **not the token**: it is a
   one-time pairing code that works for five minutes, for one app, and the server keeps only its hash. Five wrong tries
   cancel it, and making another cancels the first. The page closes the code by itself when the app has paired, and
   shows when and which phone paired last. Pairing needs the channel to be running, a token and an address the phone
@@ -879,15 +893,16 @@ node scripts/update-install.mjs cutover --install ~/nanoclaw      # the step wit
 and commits the install's local changes as one baseline commit, because upstream's updater needs a clean tree, and
 writes the upgrade record for that commit; prepares the update in a separate copy (by default the newest stable
 release; `--channel edge` follows upstream's `main`); settles a merge that conflicts only in lock files by rebuilding
-them; refreshes in the copy the skills of this repository that the install has, puts the panel's import line in its
-place and checks that the voice channel's and the assistant prompt's core changes still fit; then builds and runs the
-whole test suite there. Whatever fails, the install keeps running as it was (with at most that baseline commit). If
+them; refreshes in the copy the skills of this repository that the install has (all of them, `add-signal-number`
+included, and no others), puts the panel's import line in its place and checks that each skill's changes to core files
+still fit; then builds and runs the whole test suite there. Whatever fails, the install keeps running as it was (with at most that baseline commit). If
 the merge conflicts in anything else, it stops and says where: resolve the conflicts in that copy and commit the merge
 there, then `node scripts/update-install.mjs resume --install ~/nanoclaw` goes on from there (refresh, tests), or
 `abandon` drops the update.
 
 `cutover` stops the service and the agents' containers, rebuilds the image if upstream's change needs it, and starts
-again; plan for several minutes without the assistant. If the release asks for the OneCLI gateway to be moved to
+again; plan for several minutes without the assistant. Then it rewrites the voice section of the agents'
+instructions where it is in use, as a newer `add-voice` may have changed it. If the release asks for the OneCLI gateway to be moved to
 a pinned version (a security fix, for example), it does that too with a database dump first, as upstream's guide
 says. Any other requirement stops it with the text, to be done by hand or with upstream's `/update-nanoclaw`.
 `status` shows what is prepared and `abandon` drops it. Create a backup first (panel or terminal); the update also
@@ -905,11 +920,12 @@ cd ~/skills-for-nanoclaw && git pull
 node scripts/install-skills.mjs --install ~/nanoclaw
 ```
 
-Skills already installed are refreshed (their files and dependencies replaced) and then checked, built and tested;
+The skills the install has are refreshed, and only those (their files and dependencies replaced), then checked,
+built and tested; the others are named, to add with `--skills`;
 the voice section of the agents' instructions is rewritten where it is in use; the result is committed, the upgrade
-record is written for that commit, and NanoClaw restarts, a few seconds without the assistant. If the install had
-other uncommitted changes, nothing is committed and the script says what to do (commit, then
-`pnpm exec tsx scripts/upgrade-state.ts set`). If a test fails it stops before the commit and the restart, and the
+record is written for that commit, and NanoClaw restarts, a few seconds without the assistant. Skill files that an
+earlier run left uncommitted go into the same commit. If the install had other uncommitted changes, nothing is
+committed and the script lists them and says what to do (commit, then `pnpm exec tsx scripts/upgrade-state.ts set`). If a test fails it stops before the commit and the restart, and the
 install keeps running the previous build: `git status` in the install shows what changed, and
 `git checkout . && git clean -fd -- src container scripts .claude` undoes it, new files included.
 
@@ -1087,15 +1103,5 @@ State-changing calls need the cookie, the `X-CSRF-Token` header and an `Origin` 
 
 ## Known limits
 
-- One provider for all agents; a different provider per agent is not offered.
-- The panel cannot check a ChatGPT or Claude model name, because the keys live in the gateway.
-- The ChatGPT sign-in and the Claude credential were tested against the real gateway and, for the sign-in, against OpenAI's real pairing page, but not completed with a real account.
-- Restoring and updating are terminal-only.
-- Credentials in the gateway are not part of backups.
-- The panel starts and stops with NanoClaw; it cannot start NanoClaw.
-- A restart requested from the panel is reported as done even if a stuck container could not be
-  removed; check the log if an agent keeps its old behaviour.
-- Tested on a single Debian 13 host with one agent and a mock model server. Channels, several machines
-  and long-running installs have not been exercised.
-- The guide's nginx example, `/update-nanoclaw` followed by re-applying the skills, and applying the
-  skills with the `/add-manager-*` commands in Claude Code have not been tried end to end.
+The known limits, and what has and has not been tested, are kept in one list for the whole repository:
+[the project's status page](https://github.com/olac-acul/skills-for-nanoclaw/blob/main/docs/STATUS.md#known-limits).

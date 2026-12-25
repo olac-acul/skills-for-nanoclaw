@@ -36,6 +36,22 @@ export function stampMarker(dir, via) {
   return result.status === 0 ? null : (result.stderr || result.stdout || `exit ${result.status}`).trim();
 }
 
+/**
+ * Every uncommitted path of the tree, tracked or untracked, one file each (an untracked folder is listed file by file;
+ * a rename gives both names). Ignored files do not count. Null when Git cannot tell.
+ */
+export function uncommittedPaths(dir) {
+  const result = spawnSync('git', ['status', '--porcelain', '-z', '--untracked-files=all'], { cwd: dir, encoding: 'utf8' });
+  if (result.status !== 0) return null;
+  const fields = result.stdout.split('\0').filter(Boolean);
+  const paths = [];
+  for (let i = 0; i < fields.length; i += 1) {
+    paths.push(fields[i].slice(3));
+    if (/^[RC]/.test(fields[i])) paths.push(fields[++i]); // the old name follows a rename or a copy
+  }
+  return paths;
+}
+
 /** The tree has no changes at all, tracked or untracked (ignored files do not count). */
 export function treeIsClean(dir) {
   const result = spawnSync('git', ['status', '--porcelain'], { cwd: dir, encoding: 'utf8' });

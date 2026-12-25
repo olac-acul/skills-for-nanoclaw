@@ -5,6 +5,7 @@
  *
  *   node scripts/testbed.mjs sync            copy payload files into the test bed
  *   node scripts/testbed.mjs check [paths]   sync, then tsc + eslint + prettier + vitest
+ *                                          (without paths: every host-side TypeScript file of every payload)
  *   node scripts/testbed.mjs fix [paths]     sync, run prettier --write, copy formatted files back
  *
  * The test bed location comes from TESTBED (default ../nanoclaw-testbed/upstream).
@@ -20,7 +21,6 @@ import { fileURLToPath } from 'node:url';
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const testbed = resolve(process.env.TESTBED ?? join(repo, '..', 'nanoclaw-testbed', 'upstream'));
 const skillsDir = join(repo, '.claude', 'skills');
-const DEFAULT_TARGETS = ['src/modules/manager-backup', 'src/modules/manager-panel'];
 
 function payloadRoots() {
   if (!existsSync(skillsDir)) return [];
@@ -74,6 +74,19 @@ function* walk(dir) {
   }
 }
 
+/**
+ * What `check` and `fix` look at without paths: every TypeScript file of every payload under `src/` and `scripts/`, so
+ * a new skill is checked without a line here. The agent-runner's files (`container/`) belong to another package with its
+ * own tools, and are checked by `compose.mjs`.
+ */
+function payloadFiles() {
+  return payloadRoots()
+    .flatMap((root) => [...walk(root)].map((file) => relative(root, file)))
+    .filter((rel) => /^(src|scripts)\//.test(rel));
+}
+const defaultTargets = () => payloadFiles().filter((rel) => rel.endsWith('.ts'));
+const scriptConfigs = () => payloadFiles().filter((rel) => /^scripts\/tsconfig\.[^/]+\.json$/.test(rel));
+
 /** Copy the (re-formatted) test bed versions of every payload file back into the repo. */
 function pull() {
   let count = 0;
@@ -100,19 +113,18 @@ if (command === 'sync') {
   sync();
 } else if (command === 'fix') {
   sync();
-  run('prettier', ['--write', ...(rest.length ? rest : [...DEFAULT_TARGETS, 'scripts/manager-backup.ts', 'scripts/manager-panel.ts'])]);
+  run('prettier', ['--write', ...(rest.length ? rest : defaultTargets())]);
   pull();
 } else if (command === 'check') {
   sync();
-  const targets = rest.length ? rest : DEFAULT_TARGETS;
-  const scriptConfigs = ['manager-backup', 'manager-panel', 'manager-credentials'].filter((name) => existsSync(join(testbed, 'scripts', `tsconfig.${name}.json`)));
-  const scriptFiles = ['manager-backup', 'manager-panel'].map((name) => `scripts/${name}.ts`).filter((file) => existsSync(join(testbed, file)));
+  const targets = rest.length ? rest : defaultTargets();
+  const tests = targets.filter((rel) => !rel.startsWith('scripts/'));
   const failures = [
     run('tsc', ['--noEmit']),
-    ...scriptConfigs.map((name) => run('tsc', ['-p', `scripts/tsconfig.${name}.json`])),
+    ...scriptConfigs().map((config) => run('tsc', ['-p', config])),
     run('eslint', targets),
-    run('prettier', ['--check', ...targets, ...scriptFiles]),
-    run('vitest', ['run', ...targets]),
+    run('prettier', ['--check', ...targets]),
+    run('vitest', ['run', ...tests]),
   ].filter((status) => status !== 0);
   process.exit(failures.length ? 1 : 0);
 } else {

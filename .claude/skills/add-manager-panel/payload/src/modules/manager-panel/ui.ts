@@ -270,7 +270,7 @@ var T = {
       ['rebuilding-agent-images', 'Rebuild agent images'], ['terminal-only-tasks', 'All terminal-only tasks'],
     ],
   },
-  insecure: 'This connection is not encrypted: your password and backup keys cross the network in clear text. Use HTTPS (see the setup notes) unless you are on localhost.',
+  insecure: 'This connection is not encrypted: your password and backup keys cross the network in clear text. Use HTTPS unless you are on localhost.',
   setup: { title: 'Welcome', sub: 'Create the administrator account for this install.', code: 'Setup code', password: 'Password (at least 12 characters)', submit: 'Create account', hint: 'Get the code by running pnpm exec tsx scripts/manager-panel.ts setup-code on this machine.', help: 'Where do I get the code?' },
   login: { title: 'Sign in', sub: 'Manage your NanoClaw install.', password: 'Password', submit: 'Sign in', forgot: 'Forgot the password?' },
   reauth: { title: 'Confirm your password', body: 'To {action}, type your password again. You will not be asked again for five minutes.', submit: 'Confirm' },

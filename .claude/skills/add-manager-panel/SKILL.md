@@ -1,6 +1,6 @@
 ---
 name: add-manager-panel
-description: Local web panel for a NanoClaw install. Overview, agents with restart, one OpenAI-compatible model endpoint for every agent with a rollback journal, and encrypted backups with the key shown once. Password login, localhost by default, LAN and HTTPS by configuration.
+description: Local web panel for a NanoClaw install. Overview, agents with restart, the model provider for every agent (an OpenAI-compatible endpoint, ChatGPT or Claude) with its credentials and a rollback journal, the NanoVoice phone app (connection, pairing QR code, token), and encrypted backups with the key shown once. Password login, localhost by default, LAN and HTTPS by configuration.
 ---
 
 # Manager panel
@@ -12,6 +12,7 @@ the local network.
 - **Overview:** release, gateway, channels, providers, agents, running agents.
 - **Agents:** list and restart.
 - **Model:** point every agent at one provider: an OpenAI-compatible endpoint (a local server such as llama.cpp, vLLM or Ollama, or a hosted service), ChatGPT (subscription login or API key) or Claude (API key or subscription token). Keys and tokens are handed straight to the credential gateway and never shown again. The endpoint is checked first (`/models`, the model is listed, a one-token completion). The change writes the `OPENCODE_*` settings in `.env` and each group's provider and model, restarts the groups, and keeps a journal so a failure, or a crash in the middle, puts everything back.
+- **Phone:** the NanoVoice app's connection to the voice channel of `add-voice` (whether it is listening and connected, the address to use), a pairing QR code that works once for five minutes, a new token shown once, and the switch that turns the channel on or off. The page depends on nothing of `add-voice`: without it, it says the channel is not installed.
 - **Backups:** create (waits for running agents to finish), verify with the key, download, delete. Each backup has its own key, shown once. Restoring is done from the terminal (see `add-manager-backup`).
 
 The panel serves a detailed guide at `/guide` (the source is `docs/guide.md` in this repository); every place where the panel hands you over to a terminal links to the matching section.
@@ -168,7 +169,7 @@ Other settings: `PANEL_ENABLED=false` turns the panel off; `PANEL_PORT` (3200);
 
 - One administrator, password hashed with scrypt. Five wrong passwords from one address are free, then that address gets a growing lock (up to an hour), kept in memory: a restart clears it. An overall ceiling (50 failures in an hour, from anywhere) locks every login; it is kept in `data/manager-panel/throttle.json`, survives restarts, and `scripts/manager-panel.ts unlock` clears it.
 - Sessions live in memory and expire after 30 minutes idle or 8 hours total; a password change signs everything out. The cookie is `HttpOnly` and `SameSite=Strict` (`__Host-` and `Secure` when served over HTTPS).
-- Every change needs the CSRF token and an `Origin` equal to the panel's own. Model changes, creating, downloading and deleting backups also need the password typed again within the last five minutes.
+- Every change needs the CSRF token and an `Origin` equal to the panel's own. Applying a model, saving, removing or signing in a provider credential, making a phone token or a pairing code, turning the voice channel on or off, and creating, downloading or deleting a backup also need the password typed again within the last five minutes (signing in counts).
 - The panel never returns a credential, a path, a log line or an internal id (agents get keyed hashes). API keys and tokens typed into the panel go straight to the credential gateway (OneCLI) through a helper script and are never shown again, not even to the panel.
 - State changes are audited (time, action, status, request id; never bodies) in `data/manager-panel/audit.jsonl`.
 - The panel runs in the NanoClaw process, with its privileges. Treat access to it like a shell on the machine.

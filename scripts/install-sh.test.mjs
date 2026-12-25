@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { DEFAULT_SKILLS } from './install-skills.mjs';
+import { ALL_SKILLS, DEFAULT_SKILLS } from './install-skills.mjs';
 import { OUR_SKILLS } from './update-install.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -20,12 +20,33 @@ function shellFunction(name) {
 }
 
 test('install.sh, the installer, the updater and the README name the same skills', () => {
-  assert.equal(OUR_SKILLS, DEFAULT_SKILLS);
+  // The updater refreshes every skill of the repository an install has, the optional ones too.
+  assert.equal(OUR_SKILLS, ALL_SKILLS);
   const step = shellFunction('step_skills');
   const named = new Set([...step.matchAll(/add-[a-z-]+/g)].map((match) => match[0]));
   assert.deepEqual([...named].sort(), [...DEFAULT_SKILLS].sort());
   const readme = fs.readFileSync(path.join(repo, 'README.md'), 'utf8');
-  for (const skill of DEFAULT_SKILLS) assert.match(readme, new RegExp(`\\| \\[\`${skill}\`\\]`), `README.md has no row for ${skill}`);
+  for (const skill of ALL_SKILLS) assert.match(readme, new RegExp(`\\| \\[\`${skill}\`\\]`), `README.md has no row for ${skill}`);
+});
+
+test('the guide, STATUS.md and the README count the skills and the panel pages as they are', () => {
+  const words = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
+  const number = `\\b(${Object.keys(words).join('|')})`;
+  const docs = Object.fromEntries(['docs/guide.md', 'docs/STATUS.md', 'README.md'].map((rel) => [rel, fs.readFileSync(path.join(repo, rel), 'utf8')]));
+  // "six default skills" and "six skills applied by default" count the defaults; "seven skills", all of them.
+  let seen = 0;
+  for (const [rel, text] of Object.entries(docs))
+    for (const m of text.matchAll(new RegExp(`${number} (default )?skills( applied by default)?`, 'gi'))) {
+      seen += 1;
+      assert.equal(words[m[1].toLowerCase()], m[2] || m[3] ? DEFAULT_SKILLS.length : ALL_SKILLS.length, `${rel}: "${m[0]}"`);
+    }
+  assert.ok(seen >= 3, `only ${seen} counts of skills found`);
+  const ui = fs.readFileSync(path.join(repo, '.claude/skills/add-manager-panel/payload/src/modules/manager-panel/ui.ts'), 'utf8');
+  const pages = (/nav: \{([^}]+)\}/.exec(ui)?.[1].match(/\w+:/g) ?? []).length;
+  assert.ok(pages >= 5, `the panel has ${pages} pages`);
+  const pageCounts = [...docs['docs/guide.md'].matchAll(new RegExp(`${number} pages`, 'gi'))];
+  assert.ok(pageCounts.length >= 1);
+  for (const m of pageCounts) assert.equal(words[m[1].toLowerCase()], pages, `docs/guide.md: "${m[0]}"`);
 });
 
 test("install.sh's set_env replaces or appends one key, keeps the other lines and leaves .env private", () => {

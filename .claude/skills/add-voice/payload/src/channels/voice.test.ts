@@ -1124,7 +1124,10 @@ describe('voice adapter', () => {
       inReplyTo: h.inbound[0].id,
     });
     await until(() => h.inbound.length === 2);
-    expect(h.inbound[1].text).toContain("Impostazioni → Permessi → Letture per l'agente");
+    expect(h.inbound[1].text).toContain(
+      "the switch «Posizione» (tra le «Letture per l'assistente») in the app's settings",
+    );
+    expect(h.inbound[1].text).not.toContain('→'); // the switch, not a path that the app may change
     expect(h.inbound[1].text).not.toContain('does not support');
   });
 

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { Install, REGENERABLE_LOCKS, cliInstallScript, convertsVault, describePhase, installedSkills, gatewayUpgradeScript, lockOnlyConflict, onecliCliTarget, onecliTarget, parseControllerJson, planRequirements, validPin } from './update-install.mjs';
+import { Install, REGENERABLE_LOCKS, cliInstallScript, convertsVault, describePhase, installedSkills, gatewayUpgradeScript, lockOnlyConflict, onecliCliTarget, onecliTarget, parseControllerJson, planRequirements, seamScripts, SKILLS_REPO, validPin } from './update-install.mjs';
 
 const ONECLI = {
   id: 'breaking-change-x',
@@ -109,6 +109,28 @@ test('refreshes only the skills the install has: no voice files on an install wi
     }
     fs.mkdirSync(path.join(dir, '.claude', 'skills', 'add-voice')); // a folder without SKILL.md is not an install
     assert.deepEqual(installedSkills(dir), ['add-manager-backup', 'add-manager-panel']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('runs every seams script of an installed skill after a merge, found by name, and updates Signal too', () => {
+  assert.deepEqual(seamScripts('add-manager-panel'), ['scripts/panel-barrel.mjs']);
+  assert.deepEqual(seamScripts('add-voice'), ['scripts/voice-core-seams.mjs']);
+  assert.deepEqual(seamScripts('add-manager-backup'), []);
+  // Every script of that kind in a payload is found, so a new skill's seams cannot be forgotten.
+  const skills = fs.readdirSync(path.join(SKILLS_REPO, '.claude', 'skills'));
+  const found = skills.flatMap((skill) => seamScripts(skill));
+  const onDisk = skills.flatMap((skill) => {
+    const dir = path.join(SKILLS_REPO, '.claude', 'skills', skill, 'payload', 'scripts');
+    return fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => /seams\.mjs$|barrel\.mjs$/.test(name)).map((name) => `scripts/${name}`) : [];
+  });
+  assert.deepEqual(found.sort(), onDisk.sort());
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'installed-signal-'));
+  try {
+    fs.mkdirSync(path.join(dir, '.claude', 'skills', 'add-signal-number'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.claude', 'skills', 'add-signal-number', 'SKILL.md'), '---\n');
+    assert.deepEqual(installedSkills(dir), ['add-signal-number']);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

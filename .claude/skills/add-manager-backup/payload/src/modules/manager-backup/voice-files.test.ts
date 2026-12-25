@@ -44,7 +44,9 @@ beforeEach(async () => {
   fs.appendFileSync(path.join(source.project, '.env'), `${VOICE_ENV.join('\n')}\n`);
   fs.writeFileSync(data(source, 'voice-push.json'), PUSH);
   fs.writeFileSync(data(source, 'voice-status.json'), '{"listening":true,"connected":true}');
-  fs.writeFileSync(data(source, 'voice-status.json.tmp'), '{}');
+  // The temporary copies as the channel (voice-store.ts) and the panel (atomic-file.ts) name them.
+  fs.writeFileSync(data(source, 'voice-status.json.4242.tmp'), '{}');
+  fs.writeFileSync(data(source, 'voice-pairing.json.4242.0a1b2c3d4e5f.tmp'), '{}');
   fs.writeFileSync(
     data(source, 'voice-pairing.json'),
     '{"hash":"x","expiresAt":"2099-01-01T00:00:00.000Z","attempts":0}',
@@ -60,7 +62,10 @@ describe('what a bundle holds of the voice channel', () => {
     const file = (name: string) => includeInData(name, fs.statSync(data(source, name)));
     expect(file('voice-push.json')).toBe(true);
     expect(file('voice-status.json')).toBe(false);
-    expect(file('voice-status.json.tmp')).toBe(false);
+    expect(file('voice-status.json.4242.tmp')).toBe(false);
+    expect(file('voice-pairing.json.4242.0a1b2c3d4e5f.tmp')).toBe(false);
+    expect(includeInData('voice-status.json.tmp', fs.statSync(data(source, 'voice-push.json')))).toBe(false);
+    expect(includeInData('voice-push.json.tmp.keep', fs.statSync(data(source, 'voice-push.json')))).toBe(true);
     expect(file('voice-pairing.json')).toBe(false);
   });
 

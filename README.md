@@ -11,7 +11,7 @@ or provider files, `add-opencode-preinstall` one step in the agent image's Docke
 
 | Skill | What it adds |
 | --- | --- |
-| [`add-manager-panel`](.claude/skills/add-manager-panel/SKILL.md) | A web panel for the main settings: overview, agents, the model provider for all agents (an OpenAI-compatible endpoint such as Ollama, ChatGPT with a subscription login or an API key, or Claude), provider credentials stored in the credential gateway, backups, and a built-in guide. |
+| [`add-manager-panel`](.claude/skills/add-manager-panel/SKILL.md) | A web panel for the main settings: overview, agents, the model provider for all agents (an OpenAI-compatible endpoint such as Ollama, ChatGPT with a subscription login or an API key, or Claude), provider credentials stored in the credential gateway, the phone app (connection, pairing QR code, token), backups, and a built-in guide. |
 | [`add-manager-backup`](.claude/skills/add-manager-backup/SKILL.md) | Encrypted, verified backups and restores from the terminal (and from the panel): a restore with a way back if it fails, a rehearsal mode that never activates channel accounts, and weekly scheduled backups with a retention count. |
 | [`add-voice`](.claude/skills/add-voice/SKILL.md) | A voice channel for the NanoVoice Android app: a token-protected WebSocket that streams the agent's replies to the phone and lets the agent run phone actions (timers, alarms, calendar changes with approval on the phone, music, notes, photos), with a setup script that enables it, wires it to an agent and shows what to enter in the app. |
 | [`add-assistant-prompt`](.claude/skills/add-assistant-prompt/SKILL.md) | A shorter prompt for OpenCode agents that work as personal assistants: a short assistant prompt instead of OpenCode's coding prompt, and its coding-only tools (sub-agents, to-do lists) switched off, about 3,000 tokens less in every request. |
@@ -39,25 +39,23 @@ bash skills-for-nanoclaw/install.sh
 It runs upstream's own installer and then adds these skills, asking everything on the way (see
 [the guide](docs/guide.md#installing-from-scratch)).
 
-**On an install you already have**: the skills follow upstream's skill format (`SKILL.md` with `nc:` blocks, `REMOVE.md`, files under `payload/`).
-Copy the folders you want from `.claude/skills/` into the same folder of your NanoClaw checkout, then, in Claude
-Code started in that checkout, run `/add-manager-backup` and then `/add-manager-panel`. Each skill checks that
-the NanoClaw version has what it needs, copies its files, builds and runs its own tests, and tells you what is
-left to do. Credentials are never asked for in chat: the panel and the terminal tools take them with hidden
-input.
+**On an install you already have**, as the user that owns it:
+
+```bash
+git clone https://github.com/olac-acul/skills-for-nanoclaw.git
+node skills-for-nanoclaw/scripts/install-skills.mjs --install ~/nanoclaw
+```
+
+It applies the six default skills with upstream's own skill engine (`--skills NAME,…` for others, `add-signal-number`
+included), builds, runs their tests, commits them and restarts NanoClaw; run again, it refreshes the skills the install
+has (see [the guide](docs/guide.md#applying-the-skills)). The skills follow upstream's skill format (`SKILL.md` with
+`nc:` blocks, `REMOVE.md`, files under `payload/`), so in Claude Code they can also be applied one by one with
+`/add-manager-backup`, `/add-manager-panel` and so on, a way not tried end to end. Credentials are never asked for in
+chat: the panel and the terminal tools take them with hidden input.
 
 ## What it was tested on
 
-- Upstream NanoClaw 2.4.0 (revision `d249c0fb`), Node 22, Docker, the OneCLI gateway at upstream's pin and
-  upstream's OpenCode provider, on Debian 13.
-- Applied with upstream's own skill engine on a clean checkout, with upstream's build and the skills' tests
-  (about 300 tests). A scheduled workflow does this against upstream `main` every night, so a change in
-  upstream that breaks an integration point shows up there.
-- Run for real on test installs: panel, model switch, provider credentials, hot backup, terminal restore on
-  another machine, rollback, rehearsal restore, and a migration of an existing install.
-
-Not tested, and said plainly: a restore with a live channel account, ChatGPT or Claude credentials of
-accounts other than the author's, and an Ollama model larger than a small CPU-only one.
+What was tested, what was not, and the known limits are kept in one list: [`docs/STATUS.md`](docs/STATUS.md).
 
 ## Security notes
 
@@ -69,7 +67,7 @@ before exposing it beyond a network you trust, and see [`SECURITY.md`](SECURITY.
 
 ## Status
 
-Usable, with limits that are listed in [`docs/STATUS.md`](docs/STATUS.md). Technical findings about upstream
+Usable, with the limits listed in [`docs/STATUS.md`](docs/STATUS.md). Technical findings about upstream
 internals are in [`docs/spikes.md`](docs/spikes.md) and the results of runs on real installs in
 [`docs/real-install-test.md`](docs/real-install-test.md).
 
@@ -80,7 +78,7 @@ node --test "scripts/*.test.mjs"                        # unit tests of the repo
 node scripts/privacy-scan.mjs --all --history           # privacy gate: files, and every commit's identity and message
 node scripts/privacy-scan.mjs --history-content         # ...and every line ever added in any commit
 git config core.hooksPath .githooks                     # enable the pre-commit gate
-node scripts/testbed.mjs fix && node scripts/testbed.mjs check   # skills against an upstream checkout (see the script)
+node scripts/testbed.mjs fix && node scripts/testbed.mjs check   # every payload's TypeScript against an upstream checkout
 node scripts/compose.mjs                                # apply every skill to a clean upstream clone, as CI does
 node scripts/update-rehearsal.mjs                       # then update-install on that tree: a clean merge and a conflict
 ```

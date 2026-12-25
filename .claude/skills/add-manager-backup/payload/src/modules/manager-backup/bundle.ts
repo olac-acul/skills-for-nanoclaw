@@ -147,10 +147,14 @@ const TOP_LEVEL_EXCLUDES = new Set([
   // The voice channel's live state: who is connected now, and a pairing code that waits for a phone for five minutes.
   // Neither means anything after a restore, and a restored pairing code could be used on the machine it lands on.
   'voice-status.json',
-  'voice-status.json.tmp',
   'voice-pairing.json',
-  'voice-pairing.json.tmp',
 ]);
+/**
+ * What the voice channel and the panel leave while they write those two files: `<name>.<pid>.tmp` and
+ * `<name>.<pid>.<hex>.tmp` today; any `<name>.…tmp`, so a change of that pattern on their side cannot slip a
+ * temporary copy into a backup.
+ */
+const VOICE_TEMPORARY = /^voice-(?:status|pairing)\.json(?:\..+)?\.tmp$/;
 
 function includeOutsideTxn(rel: string): boolean {
   return rel.split('/')[0] !== TXN_DIR;
@@ -162,7 +166,11 @@ export function includeInData(rel: string, stat: fs.Stats): boolean {
   const segments = rel.split('/');
   const name = segments[segments.length - 1];
   if (segments[0] === TXN_DIR) return false;
-  if (segments.length === 1 && (TOP_LEVEL_EXCLUDES.has(name) || name.startsWith('Dockerfile.'))) return false;
+  if (
+    segments.length === 1 &&
+    (TOP_LEVEL_EXCLUDES.has(name) || VOICE_TEMPORARY.test(name) || name.startsWith('Dockerfile.'))
+  )
+    return false;
   if (name === '.heartbeat' || name.endsWith('.lock') || name.endsWith('.sock')) return false;
   if (segments.includes('.context')) return false; // rewritten at every spawn
   if (SESSION_DB_SIDECAR.test(rel)) return false; // covered by the SQLite-aware snapshot

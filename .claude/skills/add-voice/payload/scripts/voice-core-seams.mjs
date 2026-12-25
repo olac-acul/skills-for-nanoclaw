@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The voice channel needs two small seams in NanoClaw's core, which no skill directive can express as a copy
+ * The voice channel needs a few small seams in NanoClaw's core, which no skill directive can express as a copy
  * or an append:
  *
  *   reply pairing   the host passes the id of the message an agent was answering (`in_reply_to`) down to the

@@ -6,13 +6,13 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { DEFAULT_SKILLS, foldersWithVoiceSection, OPTIONAL_SKILLS, parseArgs } from './install-skills.mjs';
+import { ALL_SKILLS, chooseSkills, DEFAULT_SKILLS, foldersWithVoiceSection, foreignChanges, OPTIONAL_SKILLS, parseArgs, skillPaths } from './install-skills.mjs';
 import { APPLY_RUNNER } from './skill-runner.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 test('applies the skills in the order the panel needs, whatever order they are named in', () => {
-  assert.deepEqual(parseArgs(['--install', '/x']).skills, DEFAULT_SKILLS);
+  assert.equal(parseArgs(['--install', '/x']).skills, null); // chosen from what the install has
   assert.deepEqual(parseArgs(['--install', '/x', '--skills', 'add-assistant-prompt,add-voice,add-manager-panel,add-manager-backup,add-opencode-preinstall,add-opencode-rotate']).skills, DEFAULT_SKILLS);
   assert.deepEqual(parseArgs(['--install', '/x', '--skills', 'add-manager-backup']).skills, ['add-manager-backup']);
   assert.equal(parseArgs(['--install', '/x', '--no-restart']).restart, false);
@@ -24,6 +24,60 @@ test('applies the skills in the order the panel needs, whatever order they are n
   assert.equal(parseArgs(['--install', '/x', '--no-commit']).commit, false);
 });
 
+test('without --skills refreshes what the install has, Signal included, and adds nothing it turned down', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'choose-skills-'));
+  try {
+    assert.deepEqual(chooseSkills(dir, null), DEFAULT_SKILLS); // nothing of ours yet: the defaults
+    for (const name of ['add-signal-number', 'add-manager-panel', 'add-manager-backup']) {
+      fs.mkdirSync(path.join(dir, '.claude', 'skills', name), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.claude', 'skills', name, 'SKILL.md'), '');
+    }
+    assert.deepEqual(chooseSkills(dir, null), ['add-manager-backup', 'add-manager-panel', 'add-signal-number']);
+    assert.deepEqual(chooseSkills(dir, ['add-voice']), ['add-voice']); // named: as named
+    assert.deepEqual(ALL_SKILLS, [...DEFAULT_SKILLS, ...OPTIONAL_SKILLS]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('knows which files each skill changes, from the skill itself: payload, appends and the files its seams edit', () => {
+  const voice = skillPaths('add-voice');
+  assert.ok(voice.files.has('src/channels/voice.ts')); // payload
+  assert.ok(voice.files.has('src/channels/index.ts')); // nc:append
+  assert.ok(voice.files.has('src/delivery.ts')); // edited by voice-core-seams.mjs
+  assert.ok(skillPaths('add-manager-panel').files.has('src/modules/index.ts')); // panel-barrel.mjs
+  assert.ok(skillPaths('add-opencode-preinstall').files.has('container/Dockerfile'));
+  assert.ok(!voice.files.has('package.json'));
+  assert.deepEqual(voice.prefixes, ['.claude/skills/add-voice/']);
+});
+
+test('sweeps into its commit what an earlier run left uncommitted, and nothing else', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foreign-'));
+  const git = (...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+  try {
+    git('init', '-q');
+    fs.mkdirSync(path.join(dir, 'src', 'channels'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'src', 'delivery.ts'), 'a\n');
+    fs.writeFileSync(path.join(dir, 'package.json'), '{}\n');
+    git('add', '-A');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.test', 'commit', '-q', '-m', 'base');
+    assert.deepEqual(foreignChanges(dir), []);
+    // Left by a run that stopped: a seam's edit, new payload files in a new folder, the skill's own folder.
+    fs.writeFileSync(path.join(dir, 'src', 'delivery.ts'), 'b\n');
+    fs.writeFileSync(path.join(dir, 'src', 'channels', 'voice.ts'), '');
+    fs.mkdirSync(path.join(dir, '.claude', 'skills', 'add-voice'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.claude', 'skills', 'add-voice', 'SKILL.md'), '');
+    assert.deepEqual(foreignChanges(dir), []);
+    assert.deepEqual(foreignChanges(dir, ['add-manager-backup']).sort(), ['.claude/skills/add-voice/SKILL.md', 'src/channels/voice.ts', 'src/delivery.ts']);
+    // A person's own changes are not a skill's.
+    fs.writeFileSync(path.join(dir, 'package.json'), '{"x":1}\n');
+    fs.writeFileSync(path.join(dir, 'src', 'channels', 'mine.ts'), '');
+    assert.deepEqual(foreignChanges(dir).sort(), ['package.json', 'src/channels/mine.ts']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('refuses what it cannot do', () => {
   assert.throws(() => parseArgs([]), /--install/);
   assert.throws(() => parseArgs(['--install', '/x', '--skills', 'add-telegram']), /not a skill of this repository/);
@@ -32,7 +86,7 @@ test('refuses what it cannot do', () => {
 });
 
 test('every skill it knows exists in this repository', () => {
-  for (const name of DEFAULT_SKILLS) assert.ok(fs.existsSync(path.join(here, '..', '.claude', 'skills', name, 'SKILL.md')), name);
+  for (const name of ALL_SKILLS) assert.ok(fs.existsSync(path.join(here, '..', '.claude', 'skills', name, 'SKILL.md')), name);
 });
 
 test('the runner uses the engine of the install and fails on work it cannot do alone', () => {

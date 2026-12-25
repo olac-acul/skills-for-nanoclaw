@@ -249,24 +249,24 @@ export function cleanAlertText(raw: string): string {
   return text.length <= NOTIFY_MAX_TEXT ? text : `${text.slice(0, NOTIFY_MAX_TEXT - 1).trimEnd()}…`;
 }
 
-/** Where the app keeps the switch of each action it may leave out of `hello`, as the settings screens name them. */
+/**
+ * The switch of each action the app may leave out of `hello`, by the name the settings screen gives it (the group in
+ * brackets only where the name alone is ambiguous). Only the switch, not the path to it: the app reorganised its
+ * settings once already, and a path the agent repeats would send the person to a screen that is not there.
+ */
 const SWITCH_OF: Record<string, string> = {};
-for (const [path, names] of [
-  ["Impostazioni → Permessi → Letture per l'agente → Modifiche al calendario", ['calendar_update', 'calendar_delete']],
-  ["Impostazioni → Permessi → Letture per l'agente", ['calendar_read', 'location', 'notifications']],
-  [
-    "Impostazioni → Permessi → Cosa può fare l'agente sul telefono → Musica, volume e torcia",
-    ['media', 'volume', 'flashlight', 'play_music'],
-  ],
-  ["Impostazioni → Permessi → Cosa può fare l'agente sul telefono → Indicazioni e link", ['navigate', 'open_url']],
-  [
-    "Impostazioni → Permessi → Cosa può fare l'agente sul telefono → Bozze, eventi e note",
-    ['sms_draft', 'signal_draft', 'calendar_draft', 'note'],
-  ],
-  ["Impostazioni → Permessi → Cosa può fare l'agente sul telefono → Stato del telefono", ['battery']],
-  ['Impostazioni → Foto → Servizi esterni per le foto', ['identify_plant', 'product', 'food_product', 'image_search']],
+for (const [label, names] of [
+  ['«Modifiche al calendario»', ['calendar_update', 'calendar_delete']],
+  ["«Calendario» (tra le «Letture per l'assistente»)", ['calendar_read']],
+  ["«Posizione» (tra le «Letture per l'assistente»)", ['location']],
+  ["«Notifiche» (tra le «Letture per l'assistente»)", ['notifications']],
+  ['«Musica, volume e torcia»', ['media', 'volume', 'flashlight', 'play_music']],
+  ['«Indicazioni e link»', ['navigate', 'open_url']],
+  ['«Bozze, eventi e note»', ['sms_draft', 'signal_draft', 'calendar_draft', 'note']],
+  ['«Stato del telefono»', ['battery']],
+  ['«Servizi esterni per le foto»', ['identify_plant', 'product', 'food_product', 'image_search']],
 ] as const) {
-  for (const name of names) SWITCH_OF[name] = path;
+  for (const name of names) SWITCH_OF[name] = label;
 }
 
 /**
@@ -277,9 +277,9 @@ export function notDeclared(name: string, capabilities?: Set<string>): string {
   // An app older than the product lookup by kind has food_product: the switch is on, the app is just too old.
   if (name === 'product' && capabilities?.has('food_product'))
     return 'this version of the NanoVoice app looks up only food barcodes. Tell the person in one sentence that updating the app adds the other kinds of products.';
-  const path = SWITCH_OF[name];
-  return path
-    ? `${name} is switched off in the NanoVoice app. Tell the person in one sentence that they can switch it on in "${path}"; do not say the phone cannot do it.`
+  const label = SWITCH_OF[name];
+  return label
+    ? `${name} is switched off in the NanoVoice app. Tell the person in one sentence that they can turn on the switch ${label} in the app's settings; do not say the phone cannot do it.`
     : `the phone does not support ${name}`;
 }
 

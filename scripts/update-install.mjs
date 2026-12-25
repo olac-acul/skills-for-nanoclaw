@@ -7,9 +7,9 @@
  *
  *   - the install's skills are local changes, so they are committed first (one "baseline" commit) because the
  *     updater needs a clean tree;
- *   - after upstream's changes are merged in a staging copy, this repository's skills are refreshed in it, the
- *     panel's import line is put back in the right place and the voice channel's core changes are checked,
- *     before anything is tested;
+ *   - after upstream's changes are merged in a staging copy, the skills of this repository the install has are
+ *     refreshed in it and each one's seams script (`payload/scripts/*-seams.mjs`, and the panel's import line) is run
+ *     again, before anything is tested; after the cutover the agents' voice instructions are rewritten;
  *   - everything runs with umask 022 (some of upstream's tests depend on it; a normal login has 002);
  *   - the one requirement that stops every update that has it, upgrading the OneCLI gateway to the pinned version,
  *     is done here, with the database dump upstream's guide asks for, instead of by hand.
@@ -33,12 +33,13 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 
-import { DEFAULT_SKILLS } from './install-skills.mjs';
+import { ALL_SKILLS, foldersWithVoiceSection, installedSkills } from './install-skills.mjs';
 import { commitAll, markerMatches, stampMarker } from './upgrade-marker.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const SKILLS_REPO = path.resolve(HERE, '..');
-export const OUR_SKILLS = DEFAULT_SKILLS;
+export const OUR_SKILLS = ALL_SKILLS;
+export { installedSkills };
 
 // ---------------------------------------------------------------------------
 // Pure helpers (tested)
@@ -333,15 +334,24 @@ function settleLockConflicts(stageRoot) {
   return commit.status === 0 ? null : `could not commit the merge: ${(commit.stderr || commit.stdout).slice(-300)}`;
 }
 
-/** The skills of this repository installed in `dir` (each has its folder under .claude/skills). */
-export function installedSkills(dir) {
-  return OUR_SKILLS.filter((skill) => fs.existsSync(path.join(dir, '.claude', 'skills', skill, 'SKILL.md')));
+/**
+ * The scripts that fit a skill's changes to upstream's code, run again after every merge: by convention each
+ * `payload/scripts/*-seams.mjs` and the panel's `panel-barrel.mjs`. A new skill with such a script needs no line here.
+ */
+export function seamScripts(skill) {
+  const dir = path.join(SKILLS_REPO, '.claude', 'skills', skill, 'payload', 'scripts');
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir)
+    .filter((name) => name.endsWith('-seams.mjs') || name === 'panel-barrel.mjs')
+    .sort()
+    .map((name) => `scripts/${name}`);
 }
 
 /**
  * Copy the newer version of the skills `dir` has into it (only those: an install without the voice channel must not
- * get its files), put the panel's import in place and check the core changes of the voice channel and of the
- * assistant prompt. A skill this install never had is added with install-skills.mjs, not here.
+ * get its files) and run their seams scripts, which put their changes to core files in place or stop when upstream
+ * moved that code. A skill this install never had is added with install-skills.mjs, not here.
  */
 function refreshSkills(dir) {
   const skills = installedSkills(dir);
@@ -352,18 +362,11 @@ function refreshSkills(dir) {
     fs.rmSync(target, { recursive: true, force: true });
     fs.cpSync(source, target, { recursive: true });
   }
-  const steps = [
-    ['add-manager-panel', 'scripts/panel-barrel.mjs', "the panel's import could not be placed"],
-    ['add-voice', 'scripts/voice-core-seams.mjs', "the voice channel's core changes no longer fit this upstream"],
-    ['add-assistant-prompt', 'scripts/assistant-prompt-seams.mjs', "the assistant prompt's changes no longer fit this upstream"],
-    ['add-opencode-preinstall', 'scripts/opencode-preinstall-seams.mjs', "the preinstalled OpenCode plugin no longer fits this upstream's Dockerfile"],
-    ['add-opencode-rotate', 'scripts/opencode-rotate-seams.mjs', "OpenCode session rotation no longer fits this upstream's OpenCode provider"],
-  ];
-  for (const [skill, script, problem] of steps) {
-    if (!skills.includes(skill)) continue;
-    const result = run('node', [script], { cwd: dir });
-    if (result.status !== 0) throw new Error(`${problem}:\n${result.stderr || result.stdout}`);
-  }
+  for (const skill of skills)
+    for (const script of seamScripts(skill)) {
+      const result = run('node', [script], { cwd: dir });
+      if (result.status !== 0) throw new Error(`${skill}: its changes to NanoClaw's code no longer fit this upstream (${script}):\n${result.stderr || result.stdout}`);
+    }
   return skills;
 }
 
@@ -631,6 +634,13 @@ async function cutover(install, flags) {
     ].join('; '),
   );
   say(checks.stdout.trim());
+  // A newer add-voice can change the agent's voice instructions: rewrite them where they are in use, as
+  // install-skills.mjs does. Agents read them when their container next starts.
+  if (installedSkills(install.dir).includes('add-voice'))
+    for (const folder of foldersWithVoiceSection(install.dir)) {
+      const rewritten = run('pnpm', ['exec', 'tsx', 'scripts/voice-setup.ts', 'instructions', '--folder', folder], { cwd: install.dir });
+      say(rewritten.status === 0 ? `voice instructions of ${folder}: up to date` : `voice instructions of ${folder} could not be rewritten: run \`pnpm exec tsx scripts/voice-setup.ts instructions --folder ${folder}\``);
+    }
   install.controller(pending.controllerDir, 'cleanup', ['--id', pending.id]);
   install.clearPending();
   say('\nDone. The rollback point (git tag and the state snapshot) is kept by upstream\'s updater.');
