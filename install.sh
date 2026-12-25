@@ -37,6 +37,8 @@ die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 ask() { local answer; read -r -p "   $1 " answer </dev/tty; printf '%s' "$answer"; }
 ask_yes() { local a; a="$(ask "$1 [y/N]")"; [[ "$a" =~ ^[YySs] ]]; }
 ask_no() { local a; a="$(ask "$1 [Y/n]")"; [[ ! "$a" =~ ^[Nn] ]]; }
+# A wrong answer asks again instead of ending the installation.
+again() { printf '   %s\n' "$1" >/dev/tty; }
 
 # The passwordless sudo upstream's installer needs. GRANTED: this run wrote it; FINISHED: this run asked to take it away.
 GRANTED=0
@@ -255,13 +257,17 @@ choose_address() {
     i=$((i + 1))
   done
   printf '     a. every address (0.0.0.0): only on a machine that does not face the internet\n' >/dev/tty
-  choice="$(ask "Choice [0]:")"
-  case "${choice:-0}" in
-    0) echo 127.0.0.1 ;;
-    a|A) echo 0.0.0.0 ;;
-    *) [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 1 && choice <= ${#list[@]} )) || die "no such choice"
-       echo "${list[$((choice - 1))]%%$'\t'*}" ;;
-  esac
+  while true; do
+    choice="$(ask "Choice [0]:")"
+    case "${choice:-0}" in
+      0) echo 127.0.0.1; return ;;
+      a|A) echo 0.0.0.0; return ;;
+    esac
+    if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 1 && choice <= ${#list[@]} )); then
+      echo "${list[$((choice - 1))]%%$'\t'*}"; return
+    fi
+    again "Not one of the choices: type 0, a number from the list, or a."
+  done
 }
 
 set_env() {
@@ -306,6 +312,12 @@ step_panel() {
   [[ "$bind" == 127.0.0.1 ]] && note "Reach it from another computer with: ssh -L 3200:127.0.0.1:3200 $NC_USER@<this machine>"
   [[ "$bind" == 0.0.0.0 || "$bind" != 100.* && "$bind" != 127.0.0.1 ]] \
     && note "It is plain HTTP: the password crosses the network readable. See the guide for HTTPS."
+  # Run again (--redo panel, or after the terminal closed past this point): the administrator may exist already.
+  if in_install "pnpm --silent exec tsx scripts/manager-panel.ts status" | grep -q '^Administrator: *set up'; then
+    note "The administrator already exists: only the address changed. (Forgotten password: see the guide.)"
+    mark panel
+    return
+  fi
   note "Open the address below, enter the code and choose the administrator password (the code works once, 30 minutes):"
   in_install "pnpm --silent exec tsx scripts/manager-panel.ts setup-code" || die "could not make the setup code"
   ask "Press Enter when the administrator is created (or later: 'pnpm exec tsx scripts/manager-panel.ts setup-code')." >/dev/null
@@ -320,16 +332,32 @@ step_backups() {
     return
   fi
   local weekday time keep
-  weekday="$(ask "Day (Mon..Sun) [Sun]:")"; weekday="${weekday:-Sun}"
-  time="$(ask "Time, HH:MM in this machine's time zone ($(date +%Z)) [03:30]:")"; time="${time:-03:30}"
-  keep="$(ask "How many to keep [3]:")"; keep="${keep:-3}"
-  [[ "$weekday" =~ ^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$ && "$time" =~ ^[0-2][0-9]:[0-5][0-9]$ && "$keep" =~ ^[1-9][0-9]?$ ]] \
-    || die "day, time or number not understood"
-  note "The backups get a key of their own. It is shown ONCE now: store it in a password manager. Without it no"
-  note "scheduled backup can be opened, and anyone with it and a backup can open that backup."
-  in_install "pnpm --silent exec tsx scripts/manager-backup.ts schedule init-key" || die "could not make the backup key"
-  ask "Press Enter when the key is stored safely." >/dev/null
-  clear 2>/dev/null || true
+  while true; do
+    weekday="$(ask "Day (Mon..Sun) [Sun]:")"; weekday="${weekday:-Sun}"
+    weekday="${weekday,,}"; weekday="${weekday^}"
+    [[ "$weekday" =~ ^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$ ]] && break
+    again "Type the first three letters of a day: Mon, Tue, Wed, Thu, Fri, Sat or Sun."
+  done
+  while true; do
+    time="$(ask "Time, HH:MM in this machine's time zone ($(date +%Z)) [03:30]:")"; time="${time:-03:30}"
+    [[ "$time" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] && break
+    again "Type the time as HH:MM, from 00:00 to 23:59."
+  done
+  while true; do
+    keep="$(ask "How many to keep [3]:")"; keep="${keep:-3}"
+    [[ "$keep" =~ ^[1-9][0-9]?$ ]] && break
+    again "Type a number from 1 to 99."
+  done
+  # Run again (--redo backups, or after the terminal closed past this point): the key is never replaced.
+  if as_user "test -f ~/.config/nanoclaw/scheduled-backup.key"; then
+    note "The scheduled-backup key already exists and is kept: only the schedule is updated."
+  else
+    note "The backups get a key of their own. It is shown ONCE now: store it in a password manager. Without it no"
+    note "scheduled backup can be opened, and anyone with it and a backup can open that backup."
+    in_install "pnpm --silent exec tsx scripts/manager-backup.ts schedule init-key" || die "could not make the backup key"
+    ask "Press Enter when the key is stored safely." >/dev/null
+    clear 2>/dev/null || true
+  fi
   in_install "pnpm --silent exec tsx scripts/manager-backup.ts schedule install --keep $keep --weekday $weekday --time $time" \
     || die "could not install the backup timer"
   note "Copy the backups to another disk or machine from time to time: the panel's Backups page can download them."
@@ -350,10 +378,16 @@ for g in json.load(sys.stdin).get("data") or []:
   note "Which agent answers the app? One you have shares its memory and tools with the app; a separate one does not."
   for line in "${list[@]}"; do printf '     %d. %s (%s)\n' "$i" "${line##*$'\t'}" "${line%%$'\t'*}"; i=$((i + 1)); done
   printf '     d. a separate agent only for the app\n'
-  choice="$(ask "Choice:")"
-  if [[ "$choice" =~ ^[dD]$ ]]; then folder=""
-  elif [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 1 && choice <= ${#list[@]} )); then folder="${list[$((choice - 1))]%%$'\t'*}"
-  else die "no such choice"; fi
+  # With a single agent it is the likely answer: Enter picks it.
+  local default=d
+  (( ${#list[@]} == 1 )) && default=1
+  while true; do
+    choice="$(ask "Choice [$default]:")"; choice="${choice:-$default}"
+    if [[ "$choice" =~ ^[dD]$ ]]; then folder=""; break
+    elif [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 1 && choice <= ${#list[@]} )); then folder="${list[$((choice - 1))]%%$'\t'*}"; break
+    fi
+    again "Not one of the choices: type a number from the list, or d."
+  done
   bind="$(choose_address "the voice channel (port 8767; the phone must reach it, best through a VPN)")"
   local target
   target="$([[ -n "$folder" ]] && echo "--folder $folder" || echo "--dedicated")"

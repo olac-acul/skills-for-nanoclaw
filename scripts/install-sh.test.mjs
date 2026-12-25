@@ -102,3 +102,66 @@ test('set_env makes a missing .env private from the start', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+/**
+ * Runs install.sh functions with [answers] given one by one to `ask`, and the other helpers replaced by [fakes]
+ * (shell lines). What went to the terminal goes to stderr.
+ */
+function withAnswers(names, answers, fakes, body) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'install-ask-'));
+  fs.writeFileSync(path.join(dir, 'answers'), answers.map((a) => `${a}\n`).join(''));
+  const script = [
+    `exec 3<'${dir}/answers'`,
+    'ask() { local a; IFS= read -r a <&3; printf "%s" "$a"; }',
+    'note() { printf "%s\\n" "$*"; }',
+    'mark() { printf "marked %s\\n" "$1"; }',
+    /^again\(\) .*$/m.exec(installSh)[0],
+    ...names.map((name) => shellFunction(name)),
+    ...fakes,
+    body,
+  ]
+    .join('\n')
+    .replaceAll('>/dev/tty', '>&2');
+  const result = spawnSync('bash', ['-c', script], { encoding: 'utf8' });
+  fs.rmSync(dir, { recursive: true, force: true });
+  return result;
+}
+
+test('install.sh asks the address again after an answer that is not a choice', () => {
+  const addresses = "addresses() { printf '198.51.100.5\\teth0\\n100.64.0.9\\ttailscale0\\n'; }";
+  const result = withAnswers(['choose_address'], ['7', 'x', '2'], [addresses], 'choose_address "the panel"');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, '100.64.0.9\n');
+  assert.equal((result.stderr.match(/Not one of the choices/g) ?? []).length, 2);
+  assert.equal(withAnswers(['choose_address'], [''], [addresses], 'choose_address x').stdout, '127.0.0.1\n');
+});
+
+test('install.sh --redo panel keeps an administrator that exists and asks for no setup code', () => {
+  const fakes = [
+    'choose_address() { echo 100.64.0.9; }',
+    'set_env() { :; }',
+    `in_install() { case "$1" in *status*) echo 'Administrator:  set up' ;; *setup-code*) echo SETUP-CODE ;; esac; }`,
+    'say() { :; }',
+  ];
+  const kept = withAnswers(['step_panel'], [], fakes, 'step_panel');
+  assert.equal(kept.status, 0, kept.stderr);
+  assert.doesNotMatch(kept.stdout, /SETUP-CODE/);
+  assert.match(kept.stdout, /already exists: only the address changed[\s\S]*marked panel/);
+  const fresh = withAnswers(['step_panel'], [''], [...fakes.slice(0, 2), `in_install() { case "$1" in *status*) echo 'Administrator:  not set up yet' ;; *setup-code*) echo SETUP-CODE ;; esac; }`, fakes[3]], 'step_panel');
+  assert.match(fresh.stdout, /SETUP-CODE[\s\S]*marked panel/);
+});
+
+test('install.sh --redo backups keeps the key, asks again after a wrong day or time, and takes lower case', () => {
+  const fakes = [
+    'say() { :; }',
+    'ask_no() { return 0; }',
+    'as_user() { [[ "$1" == "test -f ~/.config/nanoclaw/scheduled-backup.key" ]]; }',
+    'in_install() { printf "ran: %s\\n" "$1"; }',
+  ];
+  const result = withAnswers(['step_backups'], ['sunday', 'sun', '25:00', '04:15', '0', '5'], fakes, 'step_backups');
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout, /init-key/);
+  assert.match(result.stdout, /key already exists and is kept/);
+  assert.match(result.stdout, /schedule install --keep 5 --weekday Sun --time 04:15/);
+  assert.match(result.stderr, /first three letters[\s\S]*HH:MM[\s\S]*from 1 to 99/);
+});

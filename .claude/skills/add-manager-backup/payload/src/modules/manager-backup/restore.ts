@@ -582,7 +582,11 @@ const STAGE_MARGIN = 1.05;
 async function restoreLocked(options: RestoreOptions): Promise<RestoreResult> {
   const { host, bundleFile, key, mode } = options;
   if (!options.skipHostProbe && (await hostIsRunning(host))) {
-    throw new RestoreError('host_running', 'the NanoClaw host is running; stop the service before restoring');
+    throw new RestoreError(
+      'host_running',
+      `the NanoClaw host is running; stop it before restoring (systemctl --user stop nanoclaw-v2-${host.installSlug()}, ` +
+        'or see the guide, Starting and stopping NanoClaw)',
+    );
   }
   // The host's socket is gone, but an agent container left behind would go on writing into the folders moved aside.
   const containers = options.skipHostProbe ? 0 : host.runningAgentContainers?.();
@@ -836,7 +840,11 @@ export async function rollbackRestore(host: BackupHost, txn: string): Promise<vo
 /** Refuses while the host listens on its socket or an agent container of this install runs. */
 async function refuseWhileRunning(host: BackupHost, doing: string): Promise<void> {
   if (await hostIsRunning(host)) {
-    throw new RestoreError('host_running', `the NanoClaw host is running; stop the service before ${doing}`);
+    throw new RestoreError(
+      'host_running',
+      `the NanoClaw host is running; stop it before ${doing} (systemctl --user stop nanoclaw-v2-${host.installSlug()}, ` +
+        'or see the guide, Starting and stopping NanoClaw)',
+    );
   }
   const containers = host.runningAgentContainers?.();
   if (containers) {

@@ -178,7 +178,7 @@ function enable(flags: Map<string, string | true>): void {
     console.log('warning: it listens on every address. Do not do this on a machine that faces the internet.');
   if (fresh) console.log(`\nToken (shown now; \`pair\` shows it again): ${token}`);
   console.log(
-    `\nNext: restart NanoClaw, then \`pnpm exec tsx scripts/voice-setup.ts wire${flags.has('dedicated') ? ' --dedicated' : typeof flags.get('folder') === 'string' ? ` --folder ${folder}` : ''}\`.`,
+    `\nNext: restart NanoClaw (bash setup/lib/restart.sh), then \`pnpm exec tsx scripts/voice-setup.ts wire${flags.has('dedicated') ? ' --dedicated' : typeof flags.get('folder') === 'string' ? ` --folder ${folder}` : ''}\`.`,
   );
 }
 
@@ -201,7 +201,7 @@ const ncl = (...args: string[]): string[] => ['exec', 'tsx', 'src/cli/client.ts'
 
 async function wire(flags: Map<string, string | true>): Promise<void> {
   if (!readSettings(readEnv()).enabled)
-    fail('the voice channel is not enabled: run `enable` first, then restart NanoClaw');
+    fail('the voice channel is not enabled: run `enable` first, then restart NanoClaw (bash setup/lib/restart.sh)');
   const folder = chooseFolder(flags);
   // The name is only passed when it matters: registering rewrites the name in an existing group's instructions.
   const name = flags.get('assistant-name');
@@ -296,7 +296,7 @@ function disable(): void {
     }
   }
   console.log(
-    'The voice channel is off. Restart NanoClaw. The token and the wiring are kept; `enable` turns it back on.',
+    'The voice channel is off. Restart NanoClaw (bash setup/lib/restart.sh). The token and the wiring are kept; `enable` turns it back on.',
   );
 }
 

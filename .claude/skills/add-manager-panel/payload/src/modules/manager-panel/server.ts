@@ -15,7 +15,7 @@
  * and a request id, never a stack, path or value. State changes are audited
  * without bodies.
  */
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
@@ -256,6 +256,26 @@ export function createPanelServer(config: PanelServerConfig): http.Server {
     response.end(status === 204 || body === undefined ? undefined : JSON.stringify(body));
   }
 
+  /** A page asked by the browser (not the API) that failed: what happened and what to do, instead of raw JSON. */
+  function sendErrorPage(
+    response: http.ServerResponse,
+    failure: { status: number; code: string; headers: Record<string, string> },
+    id: string,
+    host: string | undefined,
+  ): void {
+    response.writeHead(failure.status, {
+      ...failure.headers,
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'content-security-policy': `default-src 'none'; style-src '${ERROR_STYLE_HASH}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      'x-content-type-options': 'nosniff',
+      'x-frame-options': 'DENY',
+      'referrer-policy': 'no-referrer',
+      ...(secure ? { 'strict-transport-security': 'max-age=31536000' } : {}),
+    });
+    response.end(errorPage(failure.status, failure.code, id, host));
+  }
+
   function sendStatic(response: http.ServerResponse, type: string, body: string | Buffer): void {
     response.writeHead(200, {
       'content-type': type,
@@ -321,6 +341,10 @@ export function createPanelServer(config: PanelServerConfig): http.Server {
         status = failure.status;
         if (failure.status >= 500) config.onError?.(error);
         const oversized = failure.status === 413;
+        if (request.method === 'GET' && !(request.url ?? '/').startsWith('/api/')) {
+          sendErrorPage(response, failure, id, request.headers.host);
+          return;
+        }
         sendJson(
           response,
           failure.status,
@@ -359,4 +383,38 @@ export function createPanelServer(config: PanelServerConfig): http.Server {
   server.requestTimeout = 0; // downloads may be long; JSON bodies have their own deadline
   server.keepAliveTimeout = 5_000;
   return server;
+}
+
+/** The error page's only style, allowed by its hash: the page has no other inline code. */
+const ERROR_STYLE =
+  'body{font-family:system-ui,sans-serif;max-width:40em;margin:3em auto;padding:0 1em;line-height:1.5}' +
+  '.code{color:#5b6672;font-size:13px}';
+const ERROR_STYLE_HASH = `sha256-${createHash('sha256').update(ERROR_STYLE).digest('base64')}`;
+
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+/**
+ * The page for a browser request the panel refused. [host] is what the browser asked for: escaped, and cut short,
+ * since it comes from the request.
+ */
+export function errorPage(status: number, code: string, id: string, host: string | undefined): string {
+  const name = escapeHtml((host ?? '').replace(/:\d+$/, '').slice(0, 100));
+  const text: Record<string, string> = {
+    host_not_allowed:
+      `This panel does not answer to the name <b>${name}</b>. Open it by its IP address, or add the name to ` +
+      '<code>PANEL_ALLOWED_HOSTS</code> in the install&#39;s <code>.env</code> and restart NanoClaw.',
+    network_not_allowed:
+      'Connections from the internet are refused. Open the panel from the local network or through a VPN.',
+    not_found: 'There is nothing at this address. <a href="/">Go to the panel</a>.',
+  };
+  return (
+    '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, ' +
+    `initial-scale=1"><title>NanoClaw Manager</title><style>${ERROR_STYLE}</style></head><body>\n` +
+    '<h1>NanoClaw Manager</h1>\n' +
+    `<p>${text[code] ?? 'Something went wrong. Try again in a moment.'}</p>\n` +
+    `<p class="code">${escapeHtml(code)} &middot; ${escapeHtml(id)} &middot; HTTP ${status}</p>\n` +
+    '</body></html>\n'
+  );
 }

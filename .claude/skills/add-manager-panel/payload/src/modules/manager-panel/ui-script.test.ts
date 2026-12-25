@@ -74,6 +74,28 @@ describe('the served browser script', () => {
     expect(APP_JS).toContain('fillRect');
   });
 
+  it("confirms what deletes, restarts or cuts off in one dialog of its own, never the browser's", () => {
+    expect(APP_JS).not.toContain('window.confirm');
+    expect(APP_JS).not.toContain('Click again');
+    for (const kind of ['deleteTitle', 'restartTitle', 'offTitle', 'removeTitle', 'tokenTitle', 'applyTitle'])
+      expect(APP_JS, kind).toContain('T.confirm.' + kind);
+    // Every password confirmation says what it is for.
+    expect(APP_JS).not.toMatch(/ensureReauth\(\)/);
+  });
+
+  it('shows the error code and request id, and offers Try again when NanoClaw does not answer', () => {
+    expect(APP_JS).toContain('err.requestId = e.request_id');
+    expect(APP_JS).toContain("guideTab('troubleshooting', T.errorMeaning)");
+    expect(APP_JS).toContain("err.code = 'network'");
+    expect(APP_JS).toContain('state.retry = setTimeout(start, 5000)');
+    expect(APP_JS).toContain("res.headers.get('retry-after')");
+  });
+
+  it('keeps the guide inside a phone screen and its tables wrapping', () => {
+    expect(APP_CSS).toContain('.guide-wrap { grid-template-columns: minmax(0, 1fr); }');
+    expect(APP_CSS).toContain('.guide td, .guide th { white-space: normal; }');
+  });
+
   it('lets a phone save the page to its home screen', () => {
     expect(INDEX_HTML).toContain('rel="manifest" href="/manifest.webmanifest"');
     expect(INDEX_HTML).toContain('rel="apple-touch-icon"');

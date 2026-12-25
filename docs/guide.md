@@ -172,7 +172,8 @@ By default the panel listens on `127.0.0.1:3200`: only the machine itself can op
 
 ### HTTPS and network access
 
-Settings go in the install's `.env` file; restart NanoClaw after changing them.
+Settings go in the install's `.env` file; restart NanoClaw after changing them
+([how](#starting-and-stopping-nanoclaw)).
 
 To allow other devices on your network:
 
@@ -647,7 +648,8 @@ sudo loginctl enable-linger "$USER"      # once: lets the timer run without a lo
 ### Restoring a backup
 
 Restoring is **terminal-only** and needs NanoClaw **stopped**: it replaces the data the running host is
-using. Stop the service first (and the agent containers, which keep running on their own), then:
+using. Stop the service and the agent containers first, as in
+[Starting and stopping NanoClaw](#starting-and-stopping-nanoclaw), then:
 
 ```bash
 pnpm exec tsx scripts/manager-backup.ts list
@@ -697,7 +699,8 @@ Facts to know:
 - Agent groups whose container image was customised are listed; rebuild them with
   `ncl groups restart --id <group> --rebuild`.
 
-Start NanoClaw and check that it works. Then either keep the result, or stop NanoClaw again and undo it
+Start NanoClaw ([how](#starting-and-stopping-nanoclaw)) and check that it works. Then either keep the result, or
+stop NanoClaw again and undo it
 (a rollback refuses to run while the host or an agent container is running):
 
 ```bash
@@ -728,7 +731,8 @@ restore (or reinstall the channels' credentials yourself).
 
 ### Moving to another machine
 
-1. On the old machine: create a backup (cold, with NanoClaw stopped, if you can) and save the key.
+1. On the old machine: create a backup (cold, with NanoClaw [stopped](#starting-and-stopping-nanoclaw), if you
+   can) and save the key.
 2. On the new machine: install NanoClaw, the gateway, the provider and both manager skills, plus the
    channel skills the backup used (the restore warns about missing ones). Re-enter the gateway
    credentials.
@@ -749,7 +753,7 @@ Everything that changes the install's structure is done from a terminal, once:
 
 ```bash
 pnpm exec tsx scripts/voice-setup.ts enable --bind <address the phone reaches>
-# restart NanoClaw, then
+bash setup/lib/restart.sh                      # restart NanoClaw
 pnpm exec tsx scripts/voice-setup.ts wire
 pnpm exec tsx scripts/voice-setup.ts pair      # prints the address and token for the app
 ```
@@ -796,6 +800,7 @@ folder as the NanoClaw user.
 
 | Task | Where |
 | --- | --- |
+| Start, stop or restart NanoClaw | [Starting and stopping NanoClaw](#starting-and-stopping-nanoclaw) |
 | Create the administrator, or get a new setup code | [Create the administrator](#create-the-administrator) |
 | Forgot the password, locked out, sign everyone out | [Forgotten password](#forgotten-password) |
 | Store or change a model provider's API key (also possible in the panel) | [API keys](#api-keys) |
@@ -808,6 +813,34 @@ folder as the NanoClaw user.
 | Update NanoClaw | [Updating NanoClaw](#updating-nanoclaw) |
 | Rebuild an agent's image | [Rebuilding agent images](#rebuilding-agent-images) |
 | Uninstall | [Removing the skills](#removing-the-skills) |
+
+### Starting and stopping NanoClaw
+
+NanoClaw runs as a service of the NanoClaw user (a `systemd --user` unit on Linux, a launchd job on macOS). Its name
+ends with eight characters made from the install folder's path, so it is not the same on two machines: the commands
+below work it out. Run them in the install folder, as the NanoClaw user:
+
+```bash
+source setup/lib/install-slug.sh
+unit="$(systemd_unit)"                                  # nanoclaw-v2-<8 characters>
+
+bash setup/lib/restart.sh                               # restart, and wait until it answers again
+systemctl --user status "$unit"                         # running or not, and the last lines of its log
+systemctl --user stop "$unit"                           # stop
+docker ps -q --filter "label=nanoclaw-install=${unit#nanoclaw-v2-}" | xargs -r docker stop   # and the agents
+systemctl --user start "$unit"                          # start again
+```
+
+Stopping the service does **not** stop the agents' containers: they keep running on their own. Whatever
+needs NanoClaw *stopped* (a restore, a rollback, a `cold` backup) needs the containers stopped too, which the
+`docker ps … | xargs -r docker stop` line does for this install only. Starting the service again starts the agents
+when they are next needed.
+
+On macOS `launchctl bootout gui/$(id -u)/$(launchd_label)` stops the job and `bash setup/lib/restart.sh` starts it
+again. A NanoClaw started by hand in a terminal (no service) stops with Ctrl-C.
+
+Restarting signs every browser out of the panel and interrupts the answers agents are writing; it takes a few
+seconds.
 
 ### Forgotten password
 
@@ -829,7 +862,7 @@ The panel shows the channels that are installed and the agents that exist; it do
 Use upstream's tools: the setup wizard, `/manage-channels`, `/add-telegram`, `/add-signal` and the other
 `/add-*` skills in Claude Code, `scripts/init-first-agent.ts`, and the `ncl` command-line tool
 (`bin/ncl groups ...`). Follow upstream's documentation for those. After installing a channel skill,
-restart NanoClaw; the new channel shows on the panel's Overview.
+restart NanoClaw (`bash setup/lib/restart.sh`); the new channel shows on the panel's Overview.
 
 ### Updating NanoClaw
 
@@ -946,7 +979,7 @@ are yours to delete.
 | Panel opens but says *host_not_allowed* (421) | The address uses a name that is not local. Add it to `PANEL_ALLOWED_HOSTS`. |
 | *network_not_allowed* (403) | The request came from a public internet address. Intended; see [Security model](#security-model). |
 | *origin_mismatch* | Behind a proxy or with a different name than expected: set `PANEL_PUBLIC_ORIGIN`. |
-| Cannot sign in, *login_throttled* | Too many wrong passwords from this address (or, rarely, from everywhere). Wait, restart the service to clear the per-address lock, or run `scripts/manager-panel.ts unlock` for the overall one. |
+| Cannot sign in, *login_throttled* | Too many wrong passwords from this address (or, rarely, from everywhere). Wait, [restart the service](#starting-and-stopping-nanoclaw) to clear the per-address lock, or run `scripts/manager-panel.ts unlock` for the overall one. |
 | *login_busy* (429) | Three password checks are already running. Try again in a second. |
 | *setup_in_progress* (409) | The first-run setup was submitted twice at once; one of them went through. |
 | *Create backup* says a key is pending (*backup_key_pending*, 409) | A backup finished in another session and nobody has collected its key yet. Use that session, or wait 15 minutes. |

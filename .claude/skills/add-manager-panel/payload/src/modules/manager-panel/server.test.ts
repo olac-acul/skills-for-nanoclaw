@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { CANARY, fakeBackend, type FakeBackend } from './fixtures/fake-backend.js';
 import { generateSetupCode, hashPassword } from './password.js';
-import { createPanelServer } from './server.js';
+import { createPanelServer, errorPage } from './server.js';
 import { PanelState } from './state.js';
 
 const PASSWORD = 'correct horse battery staple';
@@ -102,16 +102,22 @@ interface Login {
   csrf: string;
 }
 
+// A sign-in confirms the password for the next few minutes; the helpers let that pass, so a test sees the session
+// as it is later on, when a sensitive action asks for the password again.
+const PAST_SIGN_IN = 5 * 60 * 1000 + 1000;
+
 async function setupAdmin(): Promise<Login> {
   const record = state.ensureSetupCode(new Date(clock), generateSetupCode, 60_000);
   const res = await call('POST', '/api/v1/setup', { body: { code: record.code, password: PASSWORD } });
   expect(res.status).toBe(200);
+  clock += PAST_SIGN_IN;
   return { cookie: res.headers.get('set-cookie')!.split(';')[0], csrf: res.body.csrf_token };
 }
 
 async function loginAgain(): Promise<Login> {
   const res = await call('POST', '/api/v1/session', { body: { password: PASSWORD } });
   expect(res.status).toBe(200);
+  clock += PAST_SIGN_IN;
   return { cookie: res.headers.get('set-cookie')!.split(';')[0], csrf: res.body.csrf_token };
 }
 
@@ -120,6 +126,20 @@ async function reauth(login: Login): Promise<void> {
 }
 
 describe('first-run setup and login', () => {
+  it('takes a fresh sign-in as the password confirmation for five minutes', async () => {
+    const record = state.ensureSetupCode(new Date(clock), generateSetupCode, 60_000);
+    const setup = await call('POST', '/api/v1/setup', { body: { code: record.code, password: PASSWORD } });
+    const login = { cookie: setup.headers.get('set-cookie')!.split(';')[0], csrf: setup.body.csrf_token };
+    expect(Date.parse(setup.body.reauth_expires_at)).toBe(clock + 5 * 60 * 1000);
+    expect((await call('POST', '/api/v1/phone/token', { ...login, body: {} })).body.error?.code).not.toBe(
+      'reauth_required',
+    );
+    clock += 5 * 60 * 1000 + 1000;
+    expect((await call('POST', '/api/v1/phone/token', { ...login, body: {} })).body.error.code).toBe('reauth_required');
+    const again = await call('POST', '/api/v1/session', { body: { password: PASSWORD } });
+    expect(Date.parse(again.body.reauth_expires_at)).toBe(clock + 5 * 60 * 1000);
+  });
+
   it('reports that setup is needed, creates the account with the one-time code, and refuses a second setup', async () => {
     expect((await call('GET', '/api/v1/setup')).body).toEqual({ needed: true });
     const login = await setupAdmin();
@@ -247,6 +267,19 @@ describe('request protections', () => {
     expect(wrongType.status).toBe(415);
   });
 
+  it('answers a browser page it refuses with a readable page, the asked name escaped', async () => {
+    const page = await fetch(base + '/missing');
+    expect(page.status).toBe(404);
+    expect(page.headers.get('content-type')).toContain('text/html');
+    expect(await page.text()).toContain('<a href="/">Go to the panel</a>');
+    expect(page.headers.get('content-security-policy')).toMatch(/default-src 'none'; style-src 'sha256-/);
+    const html = errorPage(421, 'host_not_allowed', 'req_1', '<script>x</script>.example.com:3200');
+    expect(html).toContain('<b>&#60;script&#62;x&#60;/script&#62;.example.com</b>');
+    expect(html).not.toContain('<script>');
+    // The API keeps answering in JSON.
+    expect((await call('GET', '/api/v1/nothing')).body.error.code).toBe('not_found');
+  });
+
   it('applies a per-session rate limit', async () => {
     const login = await setupAdmin();
     const statuses: number[] = [];
@@ -308,8 +341,9 @@ describe('request protections', () => {
   it('opens the guide in the same tab and keeps the current page in the address', async () => {
     const script = await (await fetch(base + '/app.js')).text();
     const html = await (await fetch(base + '/')).text();
-    // Guide links stay in the tab. Elsewhere open only the external ChatGPT sign-in page and the guide links of the
-    // dialog that shows a backup key once (guideTab), so reading the guide does not lose the key.
+    // Guide links stay in the tab. Elsewhere open only the external ChatGPT sign-in page and the guide links
+    // (guideTab) of the dialog that shows a backup key once and of an error's "What this means", so reading the guide
+    // loses neither the key nor the error.
     const guideLink = /function guide\(anchor, label\) \{[^\n]*\}/.exec(script)?.[0] ?? '';
     expect(guideLink).toContain('/guide#');
     expect(guideLink).not.toContain('_blank');
@@ -320,7 +354,10 @@ describe('request protections', () => {
       script.indexOf('function showKey('),
       script.indexOf('function load()', script.indexOf('function showKey(')),
     );
-    expect(script.match(/guideTab\(/g)?.length).toBe((keyDialog.match(/guideTab\(/g)?.length ?? 0) + 1); // + the definition
+    const errorBox = script.slice(script.indexOf('function errorBox('), script.indexOf('function fail('));
+    expect(errorBox).toContain('guideTab(');
+    // + the definition and the error's link
+    expect(script.match(/guideTab\(/g)?.length).toBe((keyDialog.match(/guideTab\(/g)?.length ?? 0) + 2);
     expect(script).toContain('location.hash');
     expect(script).toContain("addEventListener('hashchange'");
   });

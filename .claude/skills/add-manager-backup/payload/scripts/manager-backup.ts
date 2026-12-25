@@ -268,7 +268,8 @@ async function main(): Promise<void> {
       return;
     }
     if (!target) fail('usage: restore <id|file> [--rehearsal] [--machine-identity] [--yes]');
-    if (await hostIsRunning(host)) fail('the NanoClaw host is running; stop the service first');
+    if (await hostIsRunning(host))
+      fail('the NanoClaw host is running; stop it first (guide: Starting and stopping NanoClaw)');
     const bundle = resolveBundle(service, target);
     const key = await obtainKey(flags);
     const plan = await planRestore(host, bundle, key);
@@ -333,7 +334,7 @@ async function main(): Promise<void> {
     if (!result.upgradeMarkerPreserved)
       console.log('This install had no upgrade marker; run: pnpm exec tsx scripts/upgrade-state.ts set');
     console.log(
-      `Start the service and check it. Then run "commit ${printable(result.txn)}" to keep it, or stop the service again and run "rollback ${printable(result.txn)}" to undo.`,
+      `Start NanoClaw (bash setup/lib/restart.sh) and check it. Then run "commit ${printable(result.txn)}" to keep it, or stop NanoClaw again and run "rollback ${printable(result.txn)}" to undo.`,
     );
     return;
   }

@@ -101,7 +101,16 @@ export class Auth {
   async login(password: string, address: string, previousToken?: string): Promise<{ token: string; session: Session }> {
     await this.checkPassword(password, address);
     this.sessions.destroy(previousToken);
-    return this.sessions.create(this.generation());
+    return this.confirmed(this.sessions.create(this.generation()));
+  }
+
+  /**
+   * The password was typed a moment ago: it confirms the next sensitive action too, for the usual few minutes, so
+   * whoever signs in to make a backup is not asked for it again at once.
+   */
+  private confirmed(created: { token: string; session: Session }): { token: string; session: Session } {
+    this.sessions.markReauth(created.session);
+    return created;
   }
 
   async setup(code: string, password: string, address: string): Promise<{ token: string; session: Session }> {
@@ -126,7 +135,7 @@ export class Auth {
       this.state.setPassword(hash, new Date(this.now()));
       this.state.clearSetupCode();
       this.throttle.success(client);
-      return this.sessions.create(this.generation());
+      return this.confirmed(this.sessions.create(this.generation()));
     } finally {
       this.settingUp = false;
     }

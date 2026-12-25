@@ -107,7 +107,15 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .auth-card form { max-width: none; gap: 14px; }
 .auth-card input { width: 100%; padding: 10px 12px; }
 .auth-card button.primary { width: 100%; padding: 10px 14px; margin-top: 4px; }
-.auth-card .hint { font-size: 13px; color: var(--muted); }
+.hint { font-size: 13px; line-height: 1.5; color: var(--muted); margin: 0; }
+.form-stack { display: grid; gap: 12px; max-width: 520px; }
+.form-stack > .segments { justify-self: start; } .form-stack .secret { margin: 0; }
+.notice a { color: var(--accent); }
+button.danger-solid { background: var(--danger); color: var(--panel); border-color: var(--danger); }
+button.danger-solid:hover:not(:disabled) { background: var(--danger); filter: brightness(1.08); }
+.err-code { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.notice .row { margin-top: 10px; }
+.err-code .mono { font-family: ui-monospace, monospace; user-select: all; }
 
 a.help { color: var(--accent); text-decoration: none; font-size: 13px; }
 a.help:hover { text-decoration: underline; }
@@ -139,7 +147,14 @@ header a.help { margin-left: auto; }
 .guide table { border: 1px solid var(--line); border-radius: 8px; }
 .guide th, .guide td { border-bottom: 1px solid var(--line); vertical-align: top; }
 .guide hr { border: 0; border-top: 1px solid var(--line); margin: 28px 0; }
-@media (max-width: 820px) { .guide-wrap { grid-template-columns: 1fr; } .guide-toc { position: static; max-height: none; } }
+/* the guide's own rules: tables wrap (the panel's tables do not), long words and code break instead of widening the page */
+.guide { overflow-wrap: anywhere; }
+.guide td, .guide th { white-space: normal; }
+.guide code { word-break: normal; overflow-wrap: anywhere; }
+.guide pre { max-width: 100%; }
+.guide pre code { overflow-wrap: normal; }
+/* The guide is a <main>: the panel's "main { margin: 0 auto }" would size it to its longest code line, not to its column. */
+@media (max-width: 820px) { .guide-wrap { grid-template-columns: minmax(0, 1fr); } .guide-toc { position: static; max-height: none; } .guide { margin: 0; } }
 code, .key { font-family: ui-monospace, monospace; word-break: break-all; }
 .qr-box { display: grid; place-items: center; margin: 12px 0; } .qr { max-width: 100%; height: auto; border-radius: 8px; image-rendering: pixelated; }
 .key { display: block; padding: 10px; background: var(--bg); border: 1px dashed var(--line); border-radius: 6px; margin: 8px 0; user-select: all; }
@@ -234,6 +249,8 @@ header a.help { font-size: 14px; padding: 8px 10px; border-radius: 8px; } header
   table.stack td.actions { display: block; padding-top: 10px; }
   .key { font-size: 13px; }
   .guide-wrap { padding: 16px 16px 48px; }
+  .guide-top { padding: 0 16px; } .guide-top strong { font-size: 0; }
+  .form-stack { max-width: none; }
   .guide h1 { font-size: 24px; }
 }
 @media (display-mode: standalone) { header { padding-top: max(10px, env(safe-area-inset-top)); } }
@@ -248,7 +265,7 @@ var T = {
   terminal: {
     title: 'Things you do from a terminal', intro: 'The panel keeps these out of the browser on purpose. Each link opens the matching section of the guide.',
     items: [
-      ['restoring-a-backup', 'Restore a backup'], ['forgotten-password', 'Forgotten password'], ['api-keys', 'Store an API key'],
+      ['starting-and-stopping-nanoclaw', 'Start, stop or restart NanoClaw'], ['restoring-a-backup', 'Restore a backup'], ['forgotten-password', 'Forgotten password'], ['api-keys', 'Store an API key'],
       ['channels-and-agents', 'Add channels and agents'], ['https-and-network-access', 'HTTPS and network access'], ['updating-nanoclaw', 'Update NanoClaw'],
       ['rebuilding-agent-images', 'Rebuild agent images'], ['terminal-only-tasks', 'All terminal-only tasks'],
     ],
@@ -256,7 +273,21 @@ var T = {
   insecure: 'This connection is not encrypted: your password and backup keys cross the network in clear text. Use HTTPS (see the setup notes) unless you are on localhost.',
   setup: { title: 'Welcome', sub: 'Create the administrator account for this install.', code: 'Setup code', password: 'Password (at least 12 characters)', submit: 'Create account', hint: 'Get the code by running pnpm exec tsx scripts/manager-panel.ts setup-code on this machine.', help: 'Where do I get the code?' },
   login: { title: 'Sign in', sub: 'Manage your NanoClaw install.', password: 'Password', submit: 'Sign in', forgot: 'Forgot the password?' },
-  reauth: { title: 'Confirm your password', body: 'This action needs your password again.', submit: 'Confirm' },
+  reauth: { title: 'Confirm your password', body: 'To {action}, type your password again. You will not be asked again for five minutes.', submit: 'Confirm' },
+  act: {
+    backup: 'create a backup', download: 'download the backup', del: 'delete the backup', store: 'store the credential', signin: 'sign in with ChatGPT',
+    remove: 'remove the credential', apply: 'change the model of every agent', token: 'make a new token', channel: 'turn the voice channel on or off', pair: 'pair the app',
+  },
+  confirm: {
+    deleteTitle: 'Delete this backup?', deleteBody: 'The backup of {date} is removed from this machine. Copies you downloaded are not touched.', deleteVerb: 'Delete backup',
+    restartTitle: 'Restart {name}?', restartBody: '{name} is answering a message right now. Restarting interrupts it.', restartVerb: 'Restart anyway',
+    offTitle: 'Turn the voice channel off?', offBody: 'The phone app stops working at the next restart of NanoClaw.', offVerb: 'Turn off',
+    removeTitle: 'Remove the credential?', removeBody: 'The stored credential is deleted from the credential gateway. To use this provider again it has to be entered again.', removeVerb: 'Remove',
+    tokenTitle: 'Make a new token?', tokenBody: 'The app is disconnected and has to be given the new token.', tokenVerb: 'Make a new token',
+    applyTitle: 'Apply to all agents?', applyBody: 'Every agent restarts with the new settings and stops what it is doing.', applyBodyN: '{n} agents restart with the new settings and stop what they are doing.', applyVerb: 'Apply',
+  },
+  unreachable: { title: 'NanoClaw does not answer', other: 'The panel cannot open', auto: 'Trying again by itself every few seconds.' },
+  tryAgain: 'Try again', errorMeaning: 'What this means',
   cancel: 'Cancel', close: 'Close', loading: 'Loading…', none: 'Nothing here yet.',
   overview: { title: 'Overview', release: 'Release', agents: 'Agents', running: 'Running now', sessions: 'Sessions', gateway: 'Credential gateway', channels: 'Channels', providers: 'Providers', backups: 'Backups', latest: 'Latest', never: 'never', up: 'Uptime' },
   agents: { title: 'Agents', terminalNote: 'Adding, wiring and removing agents and channels is done from a terminal.', addHelp: 'How', rebuildHelp: 'Rebuild an agent image', name: 'Name', provider: 'Provider', model: 'Model', state: 'State', restart: 'Restart', running: 'running', idle: 'idle', restarted: 'Restart requested.' },
@@ -269,7 +300,7 @@ var T = {
       chatgpt: 'OpenAI models through your ChatGPT subscription or an OpenAI API key. Agents use OpenCode.',
       claude: 'Anthropic models through the Claude provider NanoClaw ships with, using an API key or a Claude subscription token.',
     },
-    default_model: 'default', credential: 'Credential in the gateway', stored: 'stored', not_stored: 'not stored yet', save: 'Save', saved: 'Saved in the credential gateway.', remove: 'Remove', remove_confirm: 'Click again to remove',
+    default_model: 'default', credential: 'Credential in the gateway', stored: 'stored', not_stored: 'not stored yet', save: 'Save', saved: 'Saved in the credential gateway.', remove: 'Remove',
     use_ollama: 'Use Ollama', ollama_hint: 'Fills the address Ollama has on this machine and checks it. For Ollama on another machine, type its address above instead (http://<address>:11434/v1).', models_found: 'Models offered',
     openai_key: 'OpenAI API key', openai_key_help: 'Handed straight to the credential gateway and never shown again.',
     claude_secret: 'Anthropic API key or Claude subscription token', claude_help: 'For a subscription, run claude setup-token in a terminal and paste the token it prints. Handed straight to the credential gateway and never shown again.',
@@ -281,19 +312,19 @@ var T = {
     title: 'Model and provider', current: 'Current settings', baseUrl: 'Endpoint (OpenAI-compatible, ending in /v1)', model: 'Model', small: 'Small model (optional)', moreAbout: 'More', smallHelp: 'A lighter model OpenCode can use for minor background work. Leave it empty to use the main model for everything, which is right when you run a single model.',
     images: 'The model understands images', imagesHelp: 'Photos sent from the phone app reach the model only when this is on. Turn it off for a model that cannot see images, which would otherwise answer without the photo.',
     imagesDetected: 'The endpoint says this model accepts images.', imagesNone: 'The endpoint says this model does not accept images.', imagesUnknown: 'The endpoint does not say whether the model accepts images: tick it if you know it does.',
-    check: 'Check endpoint', apply: 'Apply to all agents', follows: 'Uses the install settings', differs: 'Different from the install settings',
+    check: '1. Check endpoint', applyStep: '2. Apply to all agents', apply: 'Apply to all agents', checkFirst: 'Check the endpoint first: Apply works once the check has passed.', follows: 'Uses the install settings', differs: 'Own settings',
     keyNote: 'API keys are not entered here. An endpoint that needs one gets its key through a terminal.', keyHelp: 'How to store a key', applyHelp: 'What applying does', errorsHelp: 'Endpoint errors explained',
-    checked: 'Endpoint checked.', applied: 'Applied.', affected: 'Agents that will be restarted', context: 'Context window', models: 'Models offered',
+    checked: 'Endpoint checked.', applied: 'Applied.', applyWarn: 'Applying restarts {n} agents and interrupts what they are doing.', context: 'Context window', models: 'Models offered',
     interrupted: 'A previous change was interrupted. It is rolled back automatically at the next start.',
   },
   phone: {
     title: 'Phone app', help: 'How the phone app connects', intro: 'The NanoVoice app on your phone reaches this install through the voice channel. This page shows whether it is connected and lets you make a new token.',
     notInstalled: 'The voice channel is not installed on this install. It comes from the add-voice skill.', connection: 'Connection',
     app: 'App', connected: 'Connected', notConnected: 'Not connected', since: 'Connected since', lastSeen: 'Last connected', channel: 'Voice channel', listening: 'Listening', off: 'Off', enabledNotRunning: 'On, not running yet',
-    restart: 'The setting and the running channel differ. Restart NanoClaw for the change to take effect.',
+    restart: 'The setting and the running channel differ. Restart NanoClaw for the change to take effect.', restartHow: 'How to restart',
     address: 'Address for the app', problem_loopback: 'The channel listens on this machine only. Set the address of a private network or VPN that the phone reaches (VOICE_BIND_HOST), then restart.', problem_all_addresses: 'The channel listens on every address. Use the address the phone reaches this machine on.',
     agent: 'Answers from agent', notWired: 'Not connected to an agent yet: finish the setup from a terminal.', push: 'Wake-up push', pushYes: 'Registered', pushNo: 'Not registered',
-    token: 'Token', tokenSet: 'Set', tokenMissing: 'Not set', newToken: 'Make a new token', confirmToken: 'Make a new token? The app is disconnected and has to be given the new one.',
+    token: 'Token', tokenSet: 'Set', tokenMissing: 'Not set', newToken: 'Make a new token',
     tokenTitle: 'Give this token to the app', tokenBody: 'This token lets the phone in. It is shown only now and is not kept anywhere you can read it again. Enter it in the app (Settings, NanoClaw server), then close this window.', tokenSaved: 'I have entered it in the app',
     turnOn: 'Turn the channel on', turnOff: 'Turn the channel off', changed: 'Saved. Restart NanoClaw for it to take effect.',
     paired: 'Last paired', pair: 'Pair the app with a QR code', pairNeedsChannel: 'Pairing needs the channel running, with a token and an address for the phone.',
@@ -304,7 +335,7 @@ var T = {
     title: 'Backups', create: 'Create backup', created: 'Created', size: 'Size', release: 'Release', consistency: 'Consistency', actions: 'Actions',
     verify: 'Verify', download: 'Download', del: 'Delete',
     keyTitle: 'Save this key now', keyBody: 'This key is needed to open the backup and is not stored anywhere. Put it in your password manager.', keySaved: 'I have stored the key',
-    verifyKey: 'Backup key', verifyOk: 'The backup is intact.', confirmDelete: 'Delete this backup permanently?',
+    verifyKey: 'Backup key', verifyOk: 'The backup is intact.',
     running: 'Backup in progress', elapsed: 'Elapsed', keepOpen: 'You can leave this page open or come back later: the backup keeps running.',
     phase_waiting: 'Waiting up to {n} seconds for agents to finish their current message, so the copy is consistent. The backup goes ahead either way.',
     phase_snapshot: 'Copying the database…', phase_pack: 'Packing and encrypting: {files} files, {size} so far.',
@@ -314,7 +345,9 @@ var T = {
     note: 'Restoring is done from a terminal, with NanoClaw stopped.', restoreHelp: 'How to restore', keyHelp: 'About the key', consistencyHelp: 'Consistency levels', retentionHelp: 'Retention and pruning', moveHelp: 'Moving to another machine',
   },
   errors: {
-    invalid_credentials: 'Wrong password.', login_throttled: 'Too many attempts. Wait a moment and try again.', invalid_setup_code: 'That setup code is not valid.',
+    invalid_credentials: 'Wrong password.', login_throttled: 'Too many attempts. Wait a moment and try again.', login_throttled_wait: 'Too many attempts. Try again in {time}.',
+    network: 'Cannot reach NanoClaw. It may be restarting, or the network is down.', host_not_allowed: 'This panel does not answer to the name in the address bar.', network_not_allowed: 'Connections from the internet are refused.',
+    no_address: 'The channel has no address the phone can reach. Set VOICE_BIND_HOST.', invalid_input: 'Check the endpoint address and the model name.', invalid_setup_code: 'That setup code is not valid.',
     password_too_short: 'The password is too short.', password_too_long: 'The password is too long.', already_configured: 'An administrator already exists.',
     not_installed: 'The voice channel is not installed.', token_missing: 'Make a token first.',
     unauthenticated: 'Your session ended. Sign in again.', reauth_required: 'Confirm your password first.', rate_limited: 'Too many requests. Slow down.', login_busy: 'Another sign-in check is running. Try again in a moment.', setup_in_progress: 'Setup is already in progress.', backup_key_pending: 'A backup finished in another session and its key has not been collected yet. Use that session, or wait a few minutes.',
@@ -354,6 +387,7 @@ function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
 function show(node) { clear(main); main.appendChild(node); }
 function message(kind, text) { return h('div', { class: 'notice ' + kind, role: kind === 'error' ? 'alert' : 'status' }, text); }
 function explain(err) {
+  if (err.code === 'login_throttled' && err.retryAfter) return T.errors.login_throttled_wait.replace('{time}', err.retryAfter >= 90 ? Math.ceil(err.retryAfter / 60) + ' min' : err.retryAfter + ' s');
   var base = T.errors[err.code] || T.errors.internal_error;
   return err.detail && T.errors[err.detail] ? base + ' ' + T.errors[err.detail] : base;
 }
@@ -365,13 +399,17 @@ function api(method, path, body) {
   var headers = {};
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (method !== 'GET') headers['x-csrf-token'] = state.csrf || '';
+  // No answer at all, or an answer that is not the panel's (a proxy's error page): the code 'network'.
   return fetch('/api/v1' + path, { method: method, headers: headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: 'same-origin', cache: 'no-store' }).then(function (res) {
     if (res.status === 204) return null;
-    return res.json().then(function (data) {
-      if (res.ok) return data;
-      var e = (data && data.error) || {}; var err = new Error(e.code || 'internal_error'); err.code = e.code || 'internal_error'; err.status = res.status; err.detail = e.detail; throw err;
+    return res.json().catch(function () { return null; }).then(function (data) {
+      if (res.ok && data !== null) return data;
+      var e = (data && data.error) || {}; var code = e.code || (data === null ? 'network' : 'internal_error');
+      var err = new Error(code); err.code = code; err.status = res.status; err.detail = e.detail; err.requestId = e.request_id;
+      var wait = Number(res.headers.get('retry-after')); if (wait > 0) err.retryAfter = wait;
+      throw err;
     });
-  });
+  }, function () { var err = new Error('network'); err.code = 'network'; throw err; });
 }
 
 /** A table cell that shows its column name beside the value when the table is laid out as a card (phones). */
@@ -392,7 +430,7 @@ function dialog(build, secret) {
   return close;
 }
 
-function ensureReauth() {
+function ensureReauth(action) {
   return new Promise(function (resolve, reject) {
     api('GET', '/session').then(function (s) {
       if (s.reauth_expires_at && Date.parse(s.reauth_expires_at) > Date.now()) return resolve();
@@ -402,7 +440,7 @@ function ensureReauth() {
         var form = h('form', { onsubmit: function (ev) {
           ev.preventDefault();
           api('POST', '/session/reauth', { password: input.value }).then(function () { close(); resolve(); }).catch(function (err) { clear(out); out.appendChild(message('error', explain(err))); });
-        } }, h('h1', {}, T.reauth.title), h('p', { class: 'muted' }, T.reauth.body), h('label', {}, T.login.password, input), out,
+        } }, h('h1', {}, T.reauth.title), h('p', { class: 'muted' }, T.reauth.body.replace('{action}', action)), h('label', {}, T.login.password, input), out,
           h('div', { class: 'row' }, h('button', { class: 'primary', type: 'submit' }, T.reauth.submit), h('button', { type: 'button', onclick: function () { close(); reject(new Error('cancelled')); } }, T.cancel)));
         setTimeout(function () { input.focus(); }, 0);
         return form;
@@ -411,7 +449,35 @@ function ensureReauth() {
   });
 }
 
-function fail(container, err) { if (err && err.message === 'cancelled') return; if (err && err.code === 'unauthenticated') return start(); container.appendChild(message('error', explain(err || {}))); }
+// An error with what to do next: its code and request id (the guide's troubleshooting table goes by code), and a
+// "Try again" when the panel could not reach NanoClaw.
+function errorBox(err, retry) {
+  var box = message('error', explain(err));
+  if (err.code && err.code !== 'network') box.appendChild(h('div', { class: 'err-code' }, h('span', { class: 'mono' }, err.code + (err.requestId ? ' · ' + err.requestId : '')), ' ', guideTab('troubleshooting', T.errorMeaning)));
+  if (retry) box.appendChild(h('div', { class: 'row' }, h('button', { type: 'button', onclick: retry }, T.tryAgain)));
+  return box;
+}
+function fail(container, err) {
+  if (err && err.message === 'cancelled') return;
+  if (err && err.code === 'unauthenticated') return start();
+  err = err || {};
+  container.appendChild(errorBox(err, err.code === 'network' ? function () { render(state.view); } : null));
+}
+
+// One way to confirm what deletes, restarts or cuts off: the consequence in words, a red button with the verb, and
+// Cancel, which has the focus. Rejects with 'cancelled' on Cancel or Esc.
+function confirmAction(title, body, verb) {
+  return new Promise(function (resolve, reject) {
+    var settled = false; var d = document.getElementById('dialog');
+    dialog(function (close) {
+      var yes = h('button', { class: 'danger-solid', type: 'button', onclick: function () { settled = true; close(); resolve(); } }, verb);
+      var no = h('button', { type: 'button', onclick: close }, T.cancel);
+      setTimeout(function () { no.focus(); }, 0);
+      return h('div', {}, h('h1', {}, title), h('p', {}, body), h('div', { class: 'row' }, yes, no));
+    });
+    d.onclose = function () { d.onclose = null; if (!settled) reject(new Error('cancelled')); };
+  });
+}
 
 // ----- views -----
 function viewAuth(needSetup) {
@@ -458,8 +524,10 @@ function viewAgents() {
       var body = h('tbody');
       r.agents.forEach(function (a) {
         var btn = h('button', { type: 'button', onclick: function () {
-          btn.disabled = true; clear(out);
-          api('POST', '/agents/' + a.id + '/restart').then(function () { out.appendChild(message('ok', T.agents.restarted)); setTimeout(load, 1500); }).catch(function (err) { btn.disabled = false; fail(out, err); });
+          clear(out);
+          (a.running ? confirmAction(T.confirm.restartTitle.replace('{name}', a.name), T.confirm.restartBody.replace('{name}', a.name), T.confirm.restartVerb) : Promise.resolve())
+            .then(function () { btn.disabled = true; return api('POST', '/agents/' + a.id + '/restart'); })
+            .then(function () { out.appendChild(message('ok', T.agents.restarted)); setTimeout(load, 1500); }).catch(function (err) { btn.disabled = false; fail(out, err); });
         } }, T.agents.restart);
         body.appendChild(h('tr', {}, h('td', {}, h('b', {}, a.name)), cell(T.agents.provider, a.provider || '-'), cell(T.agents.model, a.model || '-'), cell(T.agents.state, h('span', { class: 'pill ' + (a.running ? 'ok' : '') }, a.running ? T.agents.running : T.agents.idle)), h('td', { class: 'actions' }, btn)));
       });
@@ -480,14 +548,12 @@ function viewModel() {
     return api('GET', '/credentials').then(function (c) { creds = c; }).catch(function () { creds = null; });
   }
   function removeButton(kind) {
-    var btn = h('button', { type: 'button', class: 'danger' }, T.provider.remove); var note = h('span'); var armed = false; var timer = null;
-    function disarm() { armed = false; btn.textContent = T.provider.remove; }
+    var btn = h('button', { type: 'button', class: 'danger' }, T.provider.remove); var note = h('span');
     btn.onclick = function () {
       clear(note);
-      if (!armed) { armed = true; btn.textContent = T.provider.remove_confirm; timer = setTimeout(disarm, 5000); return; }
-      clearTimeout(timer); btn.disabled = true;
-      ensureReauth().then(function () { return api('DELETE', '/credentials/' + kind); }).then(loadCreds).then(function () { renderPanel(); })
-        .catch(function (err) { btn.disabled = false; disarm(); fail(note, err); });
+      confirmAction(T.confirm.removeTitle, T.confirm.removeBody, T.confirm.removeVerb).then(function () { btn.disabled = true; return ensureReauth(T.act.remove); })
+        .then(function () { return api('DELETE', '/credentials/' + kind); }).then(loadCreds).then(function () { renderPanel(); })
+        .catch(function (err) { btn.disabled = false; fail(note, err); });
     };
     return h('span', {}, btn, note);
   }
@@ -504,7 +570,7 @@ function viewModel() {
       if (m.kind === 'compatible') box.appendChild(h('p', {}, h('span', { class: 'muted' }, T.model.baseUrl + ': '), m.base_url || '-'));
       box.appendChild(h('p', {}, h('span', { class: 'muted' }, T.model.model + ': '), m.kind === 'claude' ? (m.groups[0] && m.groups[0].model) || T.provider.default_model : m.model || '-'));
       var rows = h('tbody');
-      m.groups.forEach(function (g) { rows.appendChild(h('tr', {}, h('td', {}, h('b', {}, g.name)), cell(T.agents.provider, g.provider || 'claude'), cell(T.agents.model, g.model || '-'), h('td', {}, h('span', { class: 'pill ' + (g.follows_settings || m.kind === 'claude' ? 'ok' : 'bad') }, g.follows_settings || m.kind === 'claude' ? T.model.follows : T.model.differs)))); });
+      m.groups.forEach(function (g) { rows.appendChild(h('tr', {}, h('td', {}, h('b', {}, g.name)), cell(T.agents.provider, g.provider || 'claude'), cell(T.agents.model, g.model || '-'), h('td', {}, h('span', { class: 'pill ' + (g.follows_settings || m.kind === 'claude' ? 'ok' : '') }, g.follows_settings || m.kind === 'claude' ? T.model.follows : T.model.differs)))); });
       if (m.groups.length) box.appendChild(h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, h('th', {}, T.agents.name), h('th', {}, T.agents.provider), h('th', {}, T.agents.model), h('th'))), rows));
       return m;
     });
@@ -523,14 +589,14 @@ function viewModel() {
 
   // ----- credential widgets -----
   function secretForm(label, help, onSave, guideAnchor) {
-    var input = h('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: label });
+    var input = h('input', { type: 'password', autocomplete: 'off', spellcheck: 'false' });
     var note = h('div');
     var btn = h('button', { type: 'button' }, T.provider.save);
     btn.onclick = function () {
       clear(note);
       if (!input.value.trim()) return;
       btn.disabled = true;
-      ensureReauth().then(function () { return onSave(input.value.trim()); }).then(function () { input.value = ''; return loadCreds(); }).then(function () { note.appendChild(message('ok', T.provider.saved)); renderPanel(); })
+      ensureReauth(T.act.store).then(function () { return onSave(input.value.trim()); }).then(function () { input.value = ''; return loadCreds(); }).then(function () { note.appendChild(message('ok', T.provider.saved)); renderPanel(); })
         .catch(function (err) { btn.disabled = false; fail(note, err); });
     };
     return h('div', { class: 'secret' }, h('label', {}, label, input), h('p', { class: 'hint' }, help, ' ', guide(guideAnchor, T.provider.moreAbout)), h('div', { class: 'row' }, btn), note);
@@ -566,7 +632,7 @@ function viewModel() {
     }
     btn.onclick = function () {
       btn.disabled = true; clear(area); shown = '';
-      ensureReauth().then(function () { return api('POST', '/credentials/chatgpt/login'); }).then(function (state) { show_(state); setTimeout(poll, 1500); })
+      ensureReauth(T.act.signin).then(function () { return api('POST', '/credentials/chatgpt/login'); }).then(function (state) { show_(state); setTimeout(poll, 1500); })
         .catch(function (err) { btn.disabled = false; fail(area, err); });
     };
     return h('div', {}, h('p', { class: 'hint' }, T.provider.signin_help, ' ', guide('chatgpt', T.provider.moreAbout)), h('div', { class: 'row' }, btn), area);
@@ -581,8 +647,9 @@ function viewModel() {
   function applyRow(result, getBody, ready) {
     var btn = h('button', { class: 'primary', type: 'button', disabled: !ready }, T.model.apply);
     btn.onclick = function () {
-      clear(result); btn.disabled = true;
-      ensureReauth().then(function () { return api('POST', '/model/apply', getBody()); }).then(function (r) {
+      clear(result);
+      confirmAction(T.confirm.applyTitle, T.confirm.applyBody, T.confirm.applyVerb).then(function () { btn.disabled = true; return ensureReauth(T.act.apply); })
+        .then(function () { return api('POST', '/model/apply', getBody()); }).then(function (r) {
         result.appendChild(message('ok', T.model.applied + ' ' + r.restarted + '/' + r.agents + ' ' + T.provider.agents_restarted));
         return loadStatus();
       }).catch(function (err) { btn.disabled = false; fail(result, err); });
@@ -595,40 +662,42 @@ function viewModel() {
     var url = h('input', { type: 'url', required: true, placeholder: 'http://host:8000/v1', autocomplete: 'off', spellcheck: 'false' });
     var model = h('input', { required: true, list: 'models', autocomplete: 'off', spellcheck: 'false' });
     var small = h('input', { autocomplete: 'off', spellcheck: 'false' });
-    var list = h('datalist', { id: 'models' }); var result = h('div'); var checked = false;
+    var list = h('datalist', { id: 'models' }); var result = h('div'); var checked = false; var restarts = null;
+    var checkFirst = h('p', { class: 'hint' }, T.model.checkFirst);
     var images = h('input', { type: 'checkbox' }); var imagesNote = h('p', { class: 'hint' }, T.model.imagesHelp); var imagesTouched = false;
     images.checked = info.kind === 'compatible' && info.images; images.onchange = function () { imagesTouched = true; };
-    var checkBtn = h('button', { type: 'button' }, T.model.check); var applyBtn = h('button', { class: 'primary', type: 'button', disabled: true }, T.model.apply);
+    var checkBtn = h('button', { type: 'submit' }, T.model.check); var applyBtn = h('button', { class: 'primary', type: 'button', disabled: true }, T.model.applyStep);
     function body() { return strip({ kind: 'compatible', baseUrl: url.value.trim(), model: model.value.trim(), smallModel: small.value.trim(), images: images.checked }); }
-    function invalidate() { checked = false; applyBtn.disabled = true; }
+    function invalidate() { checked = false; applyBtn.disabled = true; checkFirst.hidden = false; }
     fillFrom(url, model, small);
-    var ollama = h('button', { type: 'button', onclick: function () { url.value = 'http://' + (info.bridge || 'localhost') + ':11434/v1'; model.value = ''; invalidate(); clear(result); checkBtn.click(); } }, T.provider.use_ollama);
-    checkBtn.onclick = function () {
+    var ollama = h('button', { type: 'button', onclick: function () { url.value = 'http://' + (info.bridge || 'localhost') + ':11434/v1'; model.value = ''; invalidate(); clear(result); check(); } }, T.provider.use_ollama);
+    function check() {
       clear(result); invalidate();
       if (!url.reportValidity()) return;
       api('POST', '/model/preflight', Object.assign(body(), model.value.trim() ? {} : { model: 'x' })).then(function (p) {
         clear(list); p.models.forEach(function (id) { list.appendChild(h('option', { value: String(id).slice(0, 200) })); });
         if (!model.value.trim()) { result.appendChild(message('ok', T.provider.models_found + ': ' + (p.models.map(function (id) { return String(id).slice(0, 200); }).join(', ') || '-'))); return; }
         if (!p.ok) return result.appendChild(message('error', (T.errors[p.reason] || p.reason) + ''));
-        checked = true; applyBtn.disabled = false;
+        checked = true; applyBtn.disabled = false; checkFirst.hidden = true; restarts = p.restarts_needed;
         if (p.image_support === true || p.image_support === false) {
           if (!imagesTouched) images.checked = p.image_support;
           clear(imagesNote); imagesNote.appendChild(document.createTextNode(p.image_support ? T.model.imagesDetected : T.model.imagesNone));
         } else { clear(imagesNote); imagesNote.appendChild(document.createTextNode(T.model.imagesUnknown)); }
-        result.appendChild(message('ok', T.model.checked + ' ' + T.model.affected + ': ' + p.restarts_needed + (p.context_limit ? '. ' + T.model.context + ': ' + p.context_limit : '') + '.'));
+        result.appendChild(message('ok', T.model.checked + ' ' + T.model.applyWarn.replace('{n}', p.restarts_needed) + (p.context_limit ? ' ' + T.model.context + ': ' + p.context_limit + '.' : '')));
       }).catch(function (err) { fail(result, err); });
-    };
+    }
     applyBtn.onclick = function () {
-      if (!checked) return; clear(result); applyBtn.disabled = true;
-      ensureReauth().then(function () { return api('POST', '/model/apply', body()); }).then(function (r) { result.appendChild(message('ok', T.model.applied + ' ' + r.restarted + '/' + r.agents + ' ' + T.provider.agents_restarted)); return loadStatus(); })
+      if (!checked) return; clear(result);
+      confirmAction(T.confirm.applyTitle, restarts != null ? T.confirm.applyBodyN.replace('{n}', restarts) : T.confirm.applyBody, T.confirm.applyVerb)
+        .then(function () { applyBtn.disabled = true; return ensureReauth(T.act.apply); }).then(function () { return api('POST', '/model/apply', body()); }).then(function (r) { result.appendChild(message('ok', T.model.applied + ' ' + r.restarted + '/' + r.agents + ' ' + T.provider.agents_restarted)); return loadStatus(); })
         .catch(function (err) { applyBtn.disabled = false; fail(result, err); });
     };
     [url, model, small].forEach(function (el) { el.oninput = invalidate; });
-    return h('form', { onsubmit: function (ev) { ev.preventDefault(); } },
+    return h('form', { novalidate: true, onsubmit: function (ev) { ev.preventDefault(); check(); } },
       h('label', {}, T.model.baseUrl, url), h('div', { class: 'row' }, ollama, h('span', { class: 'hint' }, T.provider.ollama_hint, ' ', guide('ollama', T.model.moreAbout))),
       h('label', {}, T.model.model, model, list), h('label', {}, T.model.small, small), h('p', { class: 'hint' }, T.model.smallHelp, ' ', guide('the-small-model', T.model.moreAbout)),
       h('label', { class: 'row' }, images, T.model.images), imagesNote,
-      h('p', { class: 'muted' }, T.model.keyNote, ' ', guide('api-keys', T.model.keyHelp)), result, h('div', { class: 'row' }, checkBtn, applyBtn));
+      h('p', { class: 'hint' }, T.model.keyNote, ' ', guide('api-keys', T.model.keyHelp)), result, h('div', { class: 'row' }, checkBtn, applyBtn), checkFirst);
   }
   function fillFrom(url, model, small) {
     api('GET', '/model').then(function (m) {
@@ -644,7 +713,7 @@ function viewModel() {
     var result = h('div'); var fields = modelFields({ label: T.model.model, placeholder: T.provider.chatgpt_model_hint, small: true });
     // ChatGPT models take images, so it is on unless this install already runs ChatGPT with it turned off.
     var images = h('input', { type: 'checkbox' }); images.checked = info.kind === 'chatgpt' ? info.images : true;
-    var wrap = h('div');
+    var wrap = h('div', { class: 'form-stack' });
     var authRow = h('div', { class: 'segments small' });
     ['subscription', 'api-key'].forEach(function (a) {
       authRow.appendChild(h('button', { type: 'button', class: auth === a ? 'on' : '', onclick: function () { auth = a; draw(); } }, T.provider.auth[a]));
@@ -668,7 +737,7 @@ function viewModel() {
 
   function claudeForm() {
     var result = h('div'); var fields = modelFields({ label: T.provider.claude_model, placeholder: T.provider.claude_model_hint, small: false });
-    var wrap = h('div');
+    var wrap = h('div', { class: 'form-stack' });
     if (!creds) { wrap.appendChild(message('error', explain({ code: 'script_missing' }))); return wrap; }
     wrap.appendChild(h('p', {}, T.provider.credential + ': ', pill(creds.claude, T.provider.stored, T.provider.not_stored), creds.claude ? ' ' : null, creds.claude ? removeButton('claude') : null));
     wrap.appendChild(secretForm(T.provider.claude_secret, T.provider.claude_help, function (v) { return api('POST', '/credentials/claude', { value: v }); }, 'claude'));
@@ -697,7 +766,7 @@ function viewBackups() {
   show(h('div', {}, h('h1', {}, T.backups.title), h('p', { class: 'muted' }, T.backups.note, ' ', guide('restoring-a-backup', T.backups.restoreHelp)), h('div', { class: 'links' }, guide('the-backup-key', T.backups.keyHelp), guide('consistency-levels', T.backups.consistencyHelp), guide('retention-and-pruning', T.backups.retentionHelp), guide('moving-to-another-machine', T.backups.moveHelp)), h('div', { class: 'row' }, createBtn), progress, out, box));
   createBtn.onclick = function () {
     clear(out); createBtn.disabled = true;
-    ensureReauth().then(function () { return api('POST', '/backups', {}); }).then(function (r) { follow(r.job); })
+    ensureReauth(T.act.backup).then(function () { return api('POST', '/backups', {}); }).then(function (r) { follow(r.job); })
       .catch(function (err) { createBtn.disabled = false; fail(out, err); });
   };
   // Draws the state of the backup and keeps asking until it is over.
@@ -739,8 +808,12 @@ function viewBackups() {
       var body = h('tbody');
       r.backups.forEach(function (b) {
         var verify = h('button', { type: 'button', onclick: function () { verifyDialog(b.id); } }, T.backups.verify);
-        var download = h('button', { type: 'button', onclick: function () { clear(out); ensureReauth().then(function () { window.location.href = '/api/v1/backups/' + b.id + '/download'; }).catch(function (err) { fail(out, err); }); } }, T.backups.download);
-        var del = h('button', { class: 'danger', type: 'button', onclick: function () { if (!window.confirm(T.backups.confirmDelete)) return; clear(out); ensureReauth().then(function () { return api('DELETE', '/backups/' + b.id); }).then(load).catch(function (err) { fail(out, err); }); } }, T.backups.del);
+        var download = h('button', { type: 'button', onclick: function () { clear(out); ensureReauth(T.act.download).then(function () { window.location.href = '/api/v1/backups/' + b.id + '/download'; }).catch(function (err) { fail(out, err); }); } }, T.backups.download);
+        var del = h('button', { class: 'danger', type: 'button', onclick: function () {
+          clear(out);
+          confirmAction(T.confirm.deleteTitle, T.confirm.deleteBody.replace('{date}', fmtDate(b.created_at)), T.confirm.deleteVerb).then(function () { return ensureReauth(T.act.del); })
+            .then(function () { return api('DELETE', '/backups/' + b.id); }).then(load).catch(function (err) { fail(out, err); });
+        } }, T.backups.del);
         body.appendChild(h('tr', {}, h('td', {}, h('b', {}, fmtDate(b.created_at)), b.trigger === 'scheduled' ? ' ' : null, b.trigger === 'scheduled' ? h('span', { class: 'pill ok' }, T.backups.scheduled) : null), cell(T.backups.size, fmtBytes(b.bytes)), cell(T.backups.release, b.release), cell(T.backups.consistency, consLabel(b.consistency)), h('td', { class: 'actions' }, h('div', { class: 'row' }, verify, download, del))));
       });
       box.appendChild(h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, h('th', {}, T.backups.created), h('th', {}, T.backups.size), h('th', {}, T.backups.release), h('th', {}, T.backups.consistency), h('th', {}, T.backups.actions))), body));
@@ -805,7 +878,7 @@ function viewPhone() {
       if (s.connected && s.connected_at) box.appendChild(row(T.phone.since, fmtDate(s.connected_at) + (s.locale ? ' (' + s.locale + ')' : '')));
       else if (s.last_disconnect_at) box.appendChild(row(T.phone.lastSeen, fmtDate(s.last_disconnect_at)));
       box.appendChild(row(T.phone.channel, chip(s.listening, T.phone.listening, s.enabled ? T.phone.enabledNotRunning : T.phone.off)));
-      if (s.restart_needed) box.appendChild(h('div', { class: 'notice' }, T.phone.restart));
+      if (s.restart_needed) box.appendChild(h('div', { class: 'notice' }, T.phone.restart, ' ', guide('starting-and-stopping-nanoclaw', T.phone.restartHow)));
       box.appendChild(row(T.phone.address, s.url ? h('code', {}, s.url) : T.phone['problem_' + s.address_problem] || '-'));
       box.appendChild(row(T.phone.agent, s.agent || h('span', {}, T.phone.notWired, ' ', guide('the-phone-app', T.phone.help))));
       box.appendChild(row(T.phone.push, chip(s.push_registered, T.phone.pushYes, T.phone.pushNo)));
@@ -813,22 +886,24 @@ function viewPhone() {
       if (s.paired_at) box.appendChild(row(T.phone.paired, fmtDate(s.paired_at) + (s.paired_device ? ' (' + s.paired_device + ')' : '')));
       var tokenBtn = h('button', { type: 'button' }, T.phone.newToken);
       tokenBtn.onclick = function () {
-        if (s.token_set && s.connected && !window.confirm(T.phone.confirmToken)) return;
-        clear(out); tokenBtn.disabled = true;
-        ensureReauth().then(function () { return api('POST', '/phone/token', {}); }).then(function (r) { tokenBtn.disabled = false; showToken(r.token); })
+        clear(out);
+        (s.token_set && s.connected ? confirmAction(T.confirm.tokenTitle, T.confirm.tokenBody, T.confirm.tokenVerb) : Promise.resolve())
+          .then(function () { tokenBtn.disabled = true; return ensureReauth(T.act.token); }).then(function () { return api('POST', '/phone/token', {}); }).then(function (r) { tokenBtn.disabled = false; showToken(r.token); })
           .catch(function (err) { tokenBtn.disabled = false; fail(out, err); });
       };
       var switchBtn = h('button', { type: 'button', class: s.enabled ? 'danger' : 'primary' }, s.enabled ? T.phone.turnOff : T.phone.turnOn);
       switchBtn.onclick = function () {
-        clear(out); switchBtn.disabled = true;
-        ensureReauth().then(function () { return api('POST', '/phone/enabled', { enabled: !s.enabled }); }).then(function () { out.appendChild(message('ok', T.phone.changed)); load(); })
+        clear(out);
+        (s.enabled ? confirmAction(T.confirm.offTitle, T.confirm.offBody, T.confirm.offVerb) : Promise.resolve())
+          .then(function () { switchBtn.disabled = true; return ensureReauth(T.act.channel); }).then(function () { return api('POST', '/phone/enabled', { enabled: !s.enabled }); })
+          .then(function () { out.appendChild(h('div', { class: 'notice ok', role: 'status' }, T.phone.changed, ' ', guide('starting-and-stopping-nanoclaw', T.phone.restartHow))); load(); })
           .catch(function (err) { switchBtn.disabled = false; fail(out, err); });
       };
       var canPair = s.listening && s.token_set && !!s.url;
       var pairBtn = h('button', { type: 'button', class: 'primary', disabled: !canPair }, T.phone.pair);
       pairBtn.onclick = function () {
         clear(out); pairBtn.disabled = true;
-        ensureReauth().then(function () { return api('POST', '/phone/pairing', {}); }).then(function (r) { pairBtn.disabled = false; showPairing(r, s.paired_at); })
+        ensureReauth(T.act.pair).then(function () { return api('POST', '/phone/pairing', {}); }).then(function (r) { pairBtn.disabled = false; showPairing(r, s.paired_at); })
           .catch(function (err) { pairBtn.disabled = false; fail(out, err); });
       };
       box.appendChild(h('div', { class: 'row' }, pairBtn, tokenBtn, switchBtn));
@@ -856,10 +931,21 @@ function enter() {
   render(fromHash());
 }
 function start() {
-  state.csrf = null; document.getElementById('top').hidden = true;
-  api('GET', '/session').then(function (s) { state.csrf = s.csrf_token; state.insecure = s.insecure_http; enter(); }).catch(function () {
-    api('GET', '/setup').then(function (r) { viewAuth(r.needed); }).catch(function (err) { show(message('error', explain(err))); });
+  clearTimeout(state.retry); state.csrf = null; document.getElementById('top').hidden = true;
+  api('GET', '/session').then(function (s) { state.csrf = s.csrf_token; state.insecure = s.insecure_http; enter(); }).catch(function (first) {
+    if (first.code === 'network' || first.status >= 500) return unreachable(first);
+    api('GET', '/setup').then(function (r) { viewAuth(r.needed); }).catch(unreachable);
   });
+}
+// NanoClaw restarting (often because of the panel itself) or the network down: say so, offer a button, and try
+// again by itself, instead of a page with one sentence.
+function unreachable(err) {
+  var auto = err.code === 'network' || err.status >= 500;
+  show(h('div', { class: 'auth' }, h('div', { class: 'auth-card' },
+    h('div', { class: 'auth-brand' }, h('span', { class: 'auth-mark', 'aria-hidden': 'true' }, 'N'), 'NanoClaw Manager'),
+    h('h1', {}, auto ? T.unreachable.title : T.unreachable.other), errorBox(err), auto ? h('p', { class: 'hint' }, T.unreachable.auto) : null,
+    h('button', { class: 'primary', type: 'button', onclick: start }, T.tryAgain))));
+  if (auto) state.retry = setTimeout(start, 5000);
 }
 var lo = document.getElementById('logout'); lo.textContent = T.logout;
 lo.onclick = function () { api('DELETE', '/session').then(start).catch(start); };

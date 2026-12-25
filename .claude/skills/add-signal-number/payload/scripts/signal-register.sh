@@ -86,4 +86,4 @@ set_env SIGNAL_ACCOUNT "$number"
 [ -z "$owner" ] || set_env SIGNAL_DM_ALLOW "$owner"
 echo
 echo "Done: the number is registered as \"$name\", with its PIN. In .env: SIGNAL_ACCOUNT${owner:+ and SIGNAL_DM_ALLOW}."
-echo "Next: restart NanoClaw, add the number to the group from a phone, then wire the group (see the skill)."
+echo "Next: restart NanoClaw (bash setup/lib/restart.sh), add the number to the group from a phone, then wire the group (see the skill)."
